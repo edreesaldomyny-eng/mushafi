@@ -156,6 +156,9 @@ jobs:
             });
           }
           EOF
+                    mkdir -p assets/mushaf/fonts
+          cp assets/fonts/AmiriQuran-Regular.ttf assets/mushaf/fonts/AmiriQuran.ttf || curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf
+          
           flutter pub get
           flutter test
 
