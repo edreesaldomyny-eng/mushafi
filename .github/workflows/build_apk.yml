@@ -1,42 +1,42 @@
-name: Verify Assets & Fetch QCF2 Fonts
+name: Build Mushafi Android APK
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  verify_assets:
+  build_apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify Local Quran XML
-        run: |
-          echo "XML File Size: $(wc -c < assets/quran/quran-uthmani.xml) bytes"
-          echo "Surahs count: $(grep -c '<sura ' assets/quran/quran-uthmani.xml)"
-          echo "Ayahs count: $(grep -c '<aya ' assets/quran/quran-uthmani.xml)"
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Inspect and Fetch All QCF2 Fonts
-        run: |
-          git clone --depth 1 https://github.com/manaf/KFGQPC-Madinah-Mushaf.git temp_mushaf
-          
-          echo "=== Directory Structure of temp_mushaf ==="
-          find temp_mushaf -maxdepth 3 -not -path '*/.*'
-          
-          # Copy all font files (ttf, otf, woff, woff2) found anywhere in the repo
-          find temp_mushaf -type f \( -iname "*.ttf" -o -iname "*.otf" -o -iname "*.woff*" \) -exec cp {} assets/mushaf/fonts/ \;
-          
-          rm -rf temp_mushaf
-          echo "Total Fonts copied: $(ls -1 assets/mushaf/fonts | wc -l)"
-          ls -1 assets/mushaf/fonts | head -n 15
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
 
-      - name: Commit Fonts if Added
+      - name: Configure Android minSdk 26 (Android 8.0+)
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add assets/mushaf/fonts
-          git commit -m "Add all QCF2 font files from Madinah Mushaf repository" || echo "No new fonts to commit"
-          git push
+          if [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/g' android/app/build.gradle.kts
+          elif [ -f "android/app/build.gradle" ]; then
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/g' android/app/build.gradle
+          fi
+
+      - name: Get dependencies & Build Release APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mushafi-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
