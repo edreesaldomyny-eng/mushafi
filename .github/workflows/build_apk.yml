@@ -73,7 +73,7 @@ jobs:
 
       - name: Setup Dependencies & Uthmani Font
         run: |
-          mkdir -p assets/mushaf/fonts
+          mkdir -p assets/mushaf/fonts lib/models lib/providers lib/screens
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
           cat << 'EOF' > pubspec.yaml
           name: mushafi
@@ -115,18 +115,9 @@ jobs:
           EOF
           flutter pub get
 
-      - name: Generate Complete Mushafi Flutter Application
+      - name: Create Models & Providers
         run: |
-          python3 - << 'PYEOF'
-          import os
-
-          os.makedirs("lib/models", exist_ok=True)
-          os.makedirs("lib/providers", exist_ok=True)
-          os.makedirs("lib/screens", exist_ok=True)
-
-          # 1. Models
-          with open("lib/models/quran_models.dart", "w", encoding="utf-8") as f:
-              f.write('''
+          cat << 'EOF' > lib/models/quran_models.dart
           class Ayah {
             final int surahIndex;
             final String surahName;
@@ -176,11 +167,9 @@ jobs:
             Reciter(id: 'sudais', name: 'عبدالرحمن السديس', baseUrl: 'https://server11.mp3quran.net/sds/'),
             Reciter(id: 'maher', name: 'ماهر المعيقلي', baseUrl: 'https://server12.mp3quran.net/maher/'),
           ];
-          ''')
+          EOF
 
-          # 2. Providers & Data Loader
-          with open("lib/providers/app_providers.dart", "w", encoding="utf-8") as f:
-              f.write('''
+          cat << 'EOF' > lib/providers/app_providers.dart
           import 'dart:convert';
           import 'dart:io';
           import 'package:flutter/material.dart';
@@ -217,7 +206,7 @@ jobs:
 
           final pageLayoutProvider = FutureProvider.family, int>((ref, pageNum) async {
             final padded = pageNum.toString().padLeft(3, '0');
-            final jsonStr = await rootBundle.loadString('assets/mushaf/pages/page-\$padded.json');
+            final jsonStr = await rootBundle.loadString('assets/mushaf/pages/page-$padded.json');
             return json.decode(jsonStr) as Map<String, dynamic>;
           });
 
@@ -338,15 +327,10 @@ jobs:
 
             Future<File> _localFile(String reciterId, int surahIdx) async {
               final dir = await getApplicationDocumentsDirectory();
-              final folder = Directory('\${dir.path}/audio/\$reciterId');
+              final folder = Directory('${dir.path}/audio/$reciterId');
               if (!await folder.exists()) await folder.create(recursive: true);
               final padded = surahIdx.toString().padLeft(3, '0');
-              return File('\${folder.path}/\$padded.mp3');
-            }
-
-            Future<bool> isDownloaded(String reciterId, int surahIdx) async {
-              final f = await _localFile(reciterId, surahIdx);
-              return f.exists();
+              return File('${folder.path}/$padded.mp3');
             }
 
             Future<void> playSurah(int surahIdx) async {
@@ -357,21 +341,21 @@ jobs:
                 await player.setFilePath(file.path);
               } else {
                 final padded = surahIdx.toString().padLeft(3, '0');
-                await player.setUrl('\${r.baseUrl}\$padded.mp3');
+                await player.setUrl('${r.baseUrl}$padded.mp3');
               }
               await player.play();
             }
 
             Future<void> downloadSurah(int surahIdx) async {
               final Reciter r = state['reciter'];
-              final key = '\${r.id}_\$surahIdx';
+              final key = '${r.id}_$surahIdx';
               final dl = Set<String>.from(state['downloading']);
               dl.add(key);
               state = {...state, 'downloading': dl};
               try {
                 final file = await _localFile(r.id, surahIdx);
                 final padded = surahIdx.toString().padLeft(3, '0');
-                await Dio().download('\${r.baseUrl}\$padded.mp3', file.path);
+                await Dio().download('${r.baseUrl}$padded.mp3', file.path);
               } finally {
                 final dl2 = Set<String>.from(state['downloading']);
                 dl2.remove(key);
@@ -381,11 +365,11 @@ jobs:
           }
 
           final audioProvider = StateNotifierProvider<AudioNotifier, Map<String, dynamic>>((ref) => AudioNotifier());
-          ''')
+          EOF
 
-          # 3. Mushaf Reader Screen (604 Pages RTL, 15 lines layout, Go-to, Copy/Share, Bookmark)
-          with open("lib/screens/mushaf_reader_screen.dart", "w", encoding="utf-8") as f:
-              f.write('''
+      - name: Create Reader Screen
+        run: |
+          cat << 'EOF' > lib/screens/mushaf_reader_screen.dart
           import 'package:flutter/material.dart';
           import 'package:flutter/services.dart';
           import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -459,4 +443,16 @@ jobs:
                         ],
                       ),
                       const SizedBox(height: 14),
-                    
+                      const Text('الانتقال بالجزء (1 - 30):', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 44,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: 30,
+                          itemBuilder: (_, i) => Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: ActionChip(
+                              label: Text('الجزء ${i + 1}'),
+                              onPressed: () {
+              
