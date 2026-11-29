@@ -25,6 +25,7 @@ jobs:
           mkdir -p assets/mushaf/fonts
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
           python3 - << 'PY'
+          import re
           y = open(".github/workflows/build_apk.yml", encoding="utf-8").read()
           p = y.split("cat << 'EOF' > pubspec.yaml\n")[1].split("\n          EOF")[0]
           m = y.split("cat << 'EOF' > lib/main.dart\n")[1].split("\n          EOF")[0]
@@ -32,7 +33,9 @@ jobs:
           s = "\n".join(l[10:] if l.startswith("          ") else l for l in m.splitlines())
           s = s.replace("List>", "List").replace("import 'dart:io';", "").replace("final f = File('${dir.path}/a_${r['id']}_$pad.mp3');", "final f = null;").replace("if (await f.exists()) {", "if (false) {").replace("await player.setFilePath(f.path);", "")
           s = s.replace("'c': s.findAllElements('aya').length,", "'c': s.findAllElements('aya').length, 'a': {for (final a in s.findAllElements('aya')) a.getAttribute('index')!: '${a.getAttribute('text')} ﴿${a.getAttribute('index')}﴾'},")
-          s = s.replace("final ws = <Widget>[];", "final ws = <Widget>[]; final seen = <String>{};").replace("final lt = ((l['words'] as List?) ?? []).map((w) => w['text'] ?? '').join(' ').trim();", "final lt = ((l['words'] as List?) ?? []).map((w) { final loc = (w['location'] ?? '').toString().split(':'); if (loc.length < 2 || !seen.add('${loc[0]}:${loc[1]}')) return ''; final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == loc[0], orElse: () => {'a': {}}); return ((sObj['a'] as Map?) ?? {})[loc[1]] ?? ''; }).where((x) => x.isNotEmpty).join(' ');").replace("FittedBox(\n                                fit: BoxFit.scaleDown,\n                                child: Text(lt, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 21 * scale, height: 1.65)),\n                              )", "Text(lt, textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 22 * scale, height: 1.8))")      
+          s = s.replace("final ws = <Widget>[];", "final ws = <Widget>[]; final seen = <String>{};")
+          s = re.sub(r"final lt = \(\(l\['words'\][\s\S]*?\.trim\(\);", "final lt = ((l['words'] as List?) ?? []).map((w) { final loc = (w['location'] ?? '').toString().split(':'); if (loc.length < 2 || !seen.add('${loc[0]}:${loc[1]}')) return ''; final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == loc[0], orElse: () => {'a': {}}); return ((sObj['a'] as Map?) ?? {})[loc[1]] ?? ''; }).where((x) => x.isNotEmpty).join(' ');", s)
+          s = re.sub(r"FittedBox\([\s\S]*?child:\s*Text\(lt,[\s\S]*?\),\s*\)", "Text(lt, textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 22 * scale, height: 1.85))", s)
           open("lib/main.dart", "w", encoding="utf-8").write(s)
           PY
           flutter pub get
