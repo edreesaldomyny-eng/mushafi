@@ -20,24 +20,378 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Build Web Preview
+      - name: Build Clean Web Preview
         run: |
           mkdir -p assets/mushaf/fonts
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
-          python3 - << 'PY'
-          import re
-          y = open(".github/workflows/build_apk.yml", encoding="utf-8").read()
-          p = y.split("cat << 'EOF' > pubspec.yaml\n")[1].split("\n          EOF")[0]
-          m = y.split("cat << 'EOF' > lib/main.dart\n")[1].split("\n          EOF")[0]
-          open("pubspec.yaml", "w", encoding="utf-8").write("\n".join(l[10:] if l.startswith("          ") else l for l in p.splitlines()))
-          s = "\n".join(l[10:] if l.startswith("          ") else l for l in m.splitlines())
-          s = s.replace("List>", "List").replace("import 'dart:io';", "").replace("final f = File('${dir.path}/a_${r['id']}_$pad.mp3');", "final f = null;").replace("if (await f.exists()) {", "if (false) {").replace("await player.setFilePath(f.path);", "")
-          s = s.replace("'c': s.findAllElements('aya').length,", "'c': s.findAllElements('aya').length, 'a': {for (final a in s.findAllElements('aya')) a.getAttribute('index')!: '${a.getAttribute('text')} ﴿${a.getAttribute('index')}﴾'},")
-          s = s.replace("final ws = <Widget>[];", "final ws = <Widget>[]; final seen = <String>{};")
-          s = re.sub(r"final lt = \(\(l\['words'\][\s\S]*?\.trim\(\);", "final lt = ((l['words'] as List?) ?? []).map((w) { final loc = (w['location'] ?? '').toString().split(':'); if (loc.length < 2 || !seen.add('${loc[0]}:${loc[1]}')) return ''; final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == loc[0], orElse: () => {'a': {}}); return ((sObj['a'] as Map?) ?? {})[loc[1]] ?? ''; }).where((x) => x.isNotEmpty).join(' ');", s)
-          s = re.sub(r"FittedBox\([\s\S]*?child:\s*Text\(lt,[\s\S]*?\),\s*\)", "Text(lt, textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 22 * scale, height: 1.85))", s)
-          open("lib/main.dart", "w", encoding="utf-8").write(s)
-          PY
+
+          cat << 'EOF' > pubspec.yaml
+          name: mushafi
+          description: Mushafi Quran Application
+          publish_to: 'none'
+          version: 1.0.0+1
+          environment:
+            sdk: '>=3.0.0 <4.0.0'
+          dependencies:
+            flutter:
+              sdk: flutter
+            xml: ^6.5.0
+            shared_preferences: ^2.2.3
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+          flutter:
+            uses-material-design: true
+            assets:
+              - assets/quran/quran-uthmani.xml
+              - assets/mushaf/pages/
+            fonts:
+              - family: UthmaniFont
+                fonts:
+                  - asset: assets/mushaf/fonts/AmiriQuran.ttf
+          EOF
+
+          cat << 'EOF' > lib/main.dart
+          import 'dart:convert';
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:xml/xml.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+
+          void main() {
+            WidgetsFlutterBinding.ensureInitialized();
+            runApp(const MushafiApp());
+          }
+
+          class MushafiApp extends StatelessWidget {
+            const MushafiApp({super.key});
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                debugShowCheckedModeBanner: false,
+                title: 'مُصحفي',
+                theme: ThemeData(
+                  primaryColor: const Color(0xFF0D4F3C),
+                  scaffoldBackgroundColor: const Color(0xFFFAF6EE),
+                  fontFamily: 'UthmaniFont',
+                ),
+                home: const Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: SplashLoader(),
+                ),
+              );
+            }
+          }
+
+          class SplashLoader extends StatefulWidget {
+            const SplashLoader({super.key});
+
+            @override
+            State<SplashLoader> createState() => _SplashLoaderState();
+          }
+
+          class _SplashLoaderState extends State<SplashLoader> {
+            List> surahs = [];
+            int lastPage = 1;
+            bool loading = true;
+
+            @override
+            void initState() {
+              super.initState();
+              _initData();
+            }
+
+            Future<void> _initData() async {
+              final prefs = await SharedPreferences.getInstance();
+              lastPage = prefs.getInt('last_page') ?? 1;
+              final xmlStr = await rootBundle.loadString('assets/quran/quran-uthmani.xml');
+              final doc = XmlDocument.parse(xmlStr);
+              final loaded = >[];
+
+              for (final s in doc.findAllElements('sura')) {
+                final idx = int.parse(s.getAttribute('index')!);
+                final name = s.getAttribute('name')!;
+                final ayahs = <int, String>{};
+                for (final a in s.findAllElements('aya')) {
+                  final aIdx = int.parse(a.getAttribute('index')!);
+                  final txt = a.getAttribute('text')!;
+                  ayahs[aIdx] = '$txt ﴿$aIdx﴾';
+                }
+                loaded.add({'i': idx, 'n': name, 'a': ayahs});
+              }
+
+              if (!mounted) return;
+              setState(() {
+                surahs = loaded;
+                loading = false;
+              });
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              if (loading) {
+                return const Scaffold(
+                  backgroundColor: Color(0xFF0D4F3C),
+                  body: Center(
+                    child: CircularProgressIndicator(color: Color(0xFFC9A227)),
+                  ),
+                );
+              }
+              return ReaderScreen(initialPage: lastPage, surahs: surahs);
+            }
+          }
+
+          class ReaderScreen extends StatefulWidget {
+            final int initialPage;
+            final List> surahs;
+
+            const ReaderScreen({super.key, required this.initialPage, required this.surahs});
+
+            @override
+            State<ReaderScreen> createState() => _ReaderScreenState();
+          }
+
+          class _ReaderScreenState extends State<ReaderScreen> {
+            late PageController _controller;
+            late int currentPage;
+            double fontScale = 1.0;
+
+            @override
+            void initState() {
+              super.initState();
+              currentPage = widget.initialPage;
+              _controller = PageController(initialPage: currentPage - 1);
+            }
+
+            Future<void> _savePage(int p) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt('last_page', p);
+            }
+
+            void _showSurahIndex() {
+              showModalBottomSheet(
+                context: context,
+                backgroundColor: const Color(0xFFFAF6EE),
+                builder: (_) => Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: ListView.separated(
+                    itemCount: widget.surahs.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, idx) {
+                      final s = widget.surahs[idx];
+                      return ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: const Color(0xFF0D4F3C),
+                          child: Text('${s['i']}', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                        ),
+                        title: Text('سُورَةُ ${s['n']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _jumpToSurah(s['i'] as int);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              );
+            }
+
+            Future<void> _jumpToSurah(int targetSurah) async {
+              for (int p = 1; p <= 604; p++) {
+                final pad = p.toString().padLeft(3, '0');
+                final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
+                if (raw.contains('"$targetSurah:1:')) {
+                  _controller.jumpToPage(p - 1);
+                  return;
+                }
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final juz = ((currentPage - 1) ~/ 20) + 1;
+              return Scaffold(
+                appBar: AppBar(
+                  backgroundColor: const Color(0xFF0D4F3C),
+                  foregroundColor: Colors.white,
+                  centerTitle: true,
+                  title: Text('صفحة $currentPage • الجزء ${juz > 30 ? 30 : juz}', style: const TextStyle(fontSize: 18)),
+                  leading: IconButton(
+                    icon: const Icon(Icons.menu_book),
+                    onPressed: _showSurahIndex,
+                  ),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.text_increase),
+                      onPressed: () => setState(() => fontScale = (fontScale + 0.1).clamp(0.8, 1.5)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.text_decrease),
+                      onPressed: () => setState(() => fontScale = (fontScale - 0.1).clamp(0.8, 1.5)),
+                    ),
+                  ],
+                ),
+                body: PageView.builder(
+                  controller: _controller,
+                  itemCount: 604,
+                  onPageChanged: (idx) {
+                    setState(() => currentPage = idx + 1);
+                    _savePage(idx + 1);
+                  },
+                  itemBuilder: (_, idx) => MushafPageView(
+                    pageNumber: idx + 1,
+                    surahs: widget.surahs,
+                    scale: fontScale,
+                  ),
+                ),
+              );
+            }
+          }
+
+          class MushafPageView extends StatelessWidget {
+            final int pageNumber;
+            final List> surahs;
+            final double scale;
+
+            const MushafPageView({
+              super.key,
+              required this.pageNumber,
+              required this.surahs,
+              required this.scale,
+            });
+
+            Future<List<Widget>> _buildPageWidgets() async {
+              final pad = pageNumber.toString().padLeft(3, '0');
+              final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
+              final decoded = jsonDecode(raw);
+              final lines = (decoded is Map ? (decoded['lines'] ?? []) : decoded) as List;
+
+              final widgets = <Widget>[];
+              final seen = <String>{};
+              final curAyahs = <String>[];
+              int? activeSurah;
+
+              void flush() {
+                if (curAyahs.isEmpty) return;
+                widgets.add(
+                  Text(
+                    curAyahs.join(' '),
+                    textAlign: TextAlign.justify,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(
+                      fontFamily: 'UthmaniFont',
+                      fontSize: 22 * scale,
+                      height: 1.9,
+                      color: const Color(0xFF1A1A1A),
+                    ),
+                  ),
+                );
+                curAyahs.clear();
+              }
+
+              for (final l in lines) {
+                final words = (l is Map ? (l['words'] ?? []) : []) as List;
+                for (final w in words) {
+                  final loc = (w['location'] ?? '').toString().split(':');
+                  if (loc.length < 2) continue;
+                  final sNum = int.tryParse(loc[0]) ?? 1;
+                  final aNum = int.tryParse(loc[1]) ?? 1;
+                  if (!seen.add('$sNum:$aNum')) continue;
+
+                  if (activeSurah != sNum) {
+                    flush();
+                    activeSurah = sNum;
+                    if (aNum == 1) {
+                      final sObj = surahs.firstWhere((e) => e['i'] == sNum, orElse: () => {'n': ''});
+                      widgets.add(
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.symmetric(vertical: 8),
+                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D4F3C).withOpacity(0.12),
+                            border: Border.all(color: const Color(0xFFC9A227), width: 1.5),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'سُورَةُ ${sObj['n']}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'UthmaniFont',
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0D4F3C),
+                            ),
+                          ),
+                        ),
+                      );
+                      if (sNum != 1 && sNum != 9) {
+                        widgets.add(
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 19, height: 1.6),
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  }
+
+                  final sObj = surahs.firstWhere((e) => e['i'] == sNum, orElse: () => {'a': <int, String>{}});
+                  final aMap = (sObj['a'] as Map<int, String>?) ?? {};
+                  final txt = aMap[aNum] ?? '';
+                  if (txt.isNotEmpty) curAyahs.add(txt);
+                }
+              }
+              flush();
+              return widgets;
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Container(
+                margin: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAF6EE),
+                  border: Border.all(color: const Color(0xFFC9A227), width: 2),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: FutureBuilder<List<Widget>>(
+                        future: _buildPageWidgets(),
+                        builder: (_, snap) {
+                          if (!snap.hasData) {
+                            return const Center(child: CircularProgressIndicator(color: Color(0xFF0D4F3C)));
+                          }
+                          return SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: snap.data!,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(color: Color(0xFFC9A227), height: 12),
+                    Text(
+                      '﴿ $pageNumber ﴾',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C)),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          EOF
+
+          sed -i 's/^          //' pubspec.yaml lib/main.dart
           flutter pub get
           flutter build web --release --no-wasm-dry-run --base-href "/mushafi/"
           tar -cvf artifact.tar -C build/web .
@@ -49,4 +403,4 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
-        
+      
