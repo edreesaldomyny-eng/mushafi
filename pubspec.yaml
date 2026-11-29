@@ -1,7 +1,7 @@
 name: mushafi
-description: "تطبيق مصحفي - القرآن الكريم برواية حفص عن عاصم وفق مصحف المدينة النبوية"
+description: "مصحفي - القرآن الكريم برواية حفص عن عاصم وفق مصحف المدينة النبوية"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -26,7 +26,20 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo.ttf
+    - family: Amiri
+      fonts:
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
+          weight: 700
+    - family: UthmaniFont
+      fonts:
+        - asset: assets/mushaf/fonts/AmiriQuran.ttf
   assets:
     - assets/quran/
     - assets/mushaf/pages/
     - assets/mushaf/fonts/
+    - assets/fonts/
