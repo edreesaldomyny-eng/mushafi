@@ -20,12 +20,19 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Build Web Preview
+      - name: Extract App & Build Web Preview
         run: |
-          sed -i "/import 'dart:io';/d" lib/main.dart
-          sed -i 's/final f = File.*/final f = null;/g' lib/main.dart
-          sed -i 's/await f.exists()/false/g' lib/main.dart
-          sed -i 's/await player.setFilePath(f.path);/;/g' lib/main.dart
+          mkdir -p assets/mushaf/fonts
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
+          python3 - << 'PY'
+          y = open(".github/workflows/build_apk.yml", encoding="utf-8").read()
+          p = y.split("cat << 'EOF' > pubspec.yaml\n")[1].split("\n          EOF")[0]
+          m = y.split("cat << 'EOF' > lib/main.dart\n")[1].split("\n          EOF")[0]
+          open("pubspec.yaml", "w", encoding="utf-8").write("\n".join(l[10:] if l.startswith("          ") else l for l in p.splitlines()))
+          m_clean = "\n".join(l[10:] if l.startswith("          ") else l for l in m.splitlines())
+          m_clean = m_clean.replace("List>", "List").replace("import 'dart:io';", "").replace("final f = File('${dir.path}/a_${r['id']}_$pad.mp3');", "final f = null;").replace("if (await f.exists()) {", "if (false) {").replace("await player.setFilePath(f.path);", "")
+          open("lib/main.dart", "w", encoding="utf-8").write(m_clean)
+          PY
           flutter pub get
           flutter build web --release --no-wasm-dry-run --base-href "/mushafi/"
 
