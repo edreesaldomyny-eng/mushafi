@@ -1,0 +1,54 @@
+name: Setup Mushafi Project & Assets
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Initialize Flutter Project if not exists
+        run: |
+          if [ ! -f "pubspec.yaml" ]; then
+            flutter create --org com.mushafi --project-name mushafi .
+          fi
+
+      - name: Fetch Tanzil Quran XML & Madinah Mushaf Data
+        run: |
+          mkdir -p assets/quran assets/mushaf/pages assets/mushaf/fonts
+          
+          # Download Tanzil Uthmani XML
+          curl -L "https://tanzil.net/trans/?transID=quran-uthmani&type=xml" -o assets/quran/quran-uthmani.xml || true
+          
+          # Clone Madinah Mushaf Repo to extract verified JSON pages and QCF2 fonts
+          git clone --depth 1 https://github.com/manaf/KFGQPC-Madinah-Mushaf.git temp_mushaf
+          
+          if [ -d "temp_mushaf/data/pages" ]; then
+            cp temp_mushaf/data/pages/*.json assets/mushaf/pages/
+          fi
+          
+          find temp_mushaf -name "QCF2*.ttf" -exec cp {} assets/mushaf/fonts/ \;
+          
+          rm -rf temp_mushaf
+          
+          echo "Pages count: $(ls -1 assets/mushaf/pages | wc -l)"
+          echo "Fonts count: $(ls -1 assets/mushaf/fonts | wc -l)"
+
+      - name: Commit and Push Generated Project
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add .
+          git commit -m "Initialize Mushafi Flutter structure and verified Quran assets" || echo "No changes to commit"
+          git push
