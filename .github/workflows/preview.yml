@@ -155,13 +155,30 @@ jobs:
           class _ReaderScreenState extends State<ReaderScreen> {
             late PageController _controller;
             late int currentPage;
-            double fontScale = 1.0;
+            int? bookmarkedPage;
+            String currentPlainText = '';
 
             @override
             void initState() {
               super.initState();
               currentPage = widget.initialPage;
               _controller = PageController(initialPage: currentPage - 1);
+              _loadBookmark();
+            }
+
+            Future _loadBookmark() async {
+              final prefs = await SharedPreferences.getInstance();
+              setState(() => bookmarkedPage = prefs.getInt('bookmark_page'));
+            }
+
+            Future _toggleBookmark() async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt('bookmark_page', currentPage);
+              setState(() => bookmarkedPage = currentPage);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('تم حفظ الفاصل عند صفحة $currentPage')),
+              );
             }
 
             Future _savePage(int p) async {
@@ -175,23 +192,38 @@ jobs:
                 backgroundColor: const Color(0xFFFAF6EE),
                 builder: (_) => Directionality(
                   textDirection: TextDirection.rtl,
-                  child: ListView.separated(
-                    itemCount: widget.surahs.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, idx) {
-                      final s = widget.surahs[idx];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: const Color(0xFF0D4F3C),
-                          child: Text('${s['i']}', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                  child: Column(
+                    children: [
+                      if (bookmarkedPage != null)
+                        ListTile(
+                          leading: const Icon(Icons.bookmark, color: Color(0xFFC9A227)),
+                          title: Text('الانتقال إلى الفاصل المحفوظ (صفحة $bookmarkedPage)', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          onTap: () {
+                            Navigator.pop(context);
+                            _controller.jumpToPage(bookmarkedPage! - 1);
+                          },
                         ),
-                        title: Text('سُورَةُ ${s['n']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                        onTap: () {
-                          Navigator.pop(context);
-                          _jumpToSurah(s['i'] as int);
-                        },
-                      );
-                    },
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: widget.surahs.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (_, idx) {
+                            final s = widget.surahs[idx];
+                            return ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: const Color(0xFF0D4F3C),
+                                child: Text('${s['i']}', style: const TextStyle(color: Colors.white, fontSize: 13)),
+                              ),
+                              title: Text('سُورَةُ ${s['n']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                              onTap: () {
+                                Navigator.pop(context);
+                                _jumpToSurah(s['i'] as int);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -211,6 +243,7 @@ jobs:
             @override
             Widget build(BuildContext context) {
               final juz = ((currentPage - 1) ~/ 20) + 1;
+              final isBookmarked = bookmarkedPage == currentPage;
               return Scaffold(
                 appBar: AppBar(
                   backgroundColor: const Color(0xFF0D4F3C),
@@ -218,17 +251,13 @@ jobs:
                   centerTitle: true,
                   title: Text('صفحة $currentPage • الجزء ${juz > 30 ? 30 : juz}', style: const TextStyle(fontSize: 18)),
                   leading: IconButton(
-                    icon: const Icon(Icons.menu_book),
+                    icon: const Icon(Icons.explore),
                     onPressed: _showSurahIndex,
                   ),
                   actions: [
                     IconButton(
-                      icon: const Icon(Icons.text_increase),
-                      onPressed: () => setState(() => fontScale = (fontScale + 0.1).clamp(0.8, 1.5)),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.text_decrease),
-                      onPressed: () => setState(() => fontScale = (fontScale - 0.1).clamp(0.8, 1.5)),
+                      icon: Icon(isBookmarked ? Icons.bookmark : Icons.bookmark_add_outlined, color: isBookmarked ? const Color(0xFFC9A227) : Colors.white),
+                      onPressed: _toggleBookmark,
                     ),
                   ],
                 ),
@@ -242,7 +271,15 @@ jobs:
                   itemBuilder: (_, idx) => MushafPageView(
                     pageNumber: idx + 1,
                     surahs: widget.surahs,
-                    scale: fontScale,
+                    onTextReady: (txt) {
+                      if (idx + 1 == currentPage) currentPlainText = txt;
+                    },
+                    onCopy: () {
+                      Clipboard.setData(ClipboardData(text: currentPlainText));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تم نسخ آيات الصفحة')),
+                      );
+                    },
                   ),
                 ),
               );
@@ -252,16 +289,18 @@ jobs:
           class MushafPageView extends StatelessWidget {
             final int pageNumber;
             final List surahs;
-            final double scale;
+            final Function(String) onTextReady;
+            final VoidCallback onCopy;
 
             const MushafPageView({
               super.key,
               required this.pageNumber,
               required this.surahs,
-              required this.scale,
+              required this.onTextReady,
+              required this.onCopy,
             });
 
-            Future _buildPageWidgets() async {
+            Future _buildPageData() async {
               final pad = pageNumber.toString().padLeft(3, '0');
               final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
               final decoded = jsonDecode(raw);
@@ -270,20 +309,23 @@ jobs:
               final widgets = <Widget>[];
               final seen = <String>{};
               final curAyahs = <String>[];
+              final plainBuf = StringBuffer();
               int? activeSurah;
 
               void flush() {
                 if (curAyahs.isEmpty) return;
+                final joined = curAyahs.join(' ');
+                plainBuf.writeln(joined);
                 widgets.add(
                   Text(
-                    curAyahs.join(' '),
+                    joined,
                     textAlign: TextAlign.justify,
                     textDirection: TextDirection.rtl,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontFamily: 'UthmaniFont',
-                      fontSize: 22 * scale,
-                      height: 1.9,
-                      color: const Color(0xFF1A1A1A),
+                      fontSize: 19,
+                      height: 1.75,
+                      color: Color(0xFF1A1A1A),
                     ),
                   ),
                 );
@@ -307,8 +349,8 @@ jobs:
                       widgets.add(
                         Container(
                           width: double.infinity,
-                          margin: const EdgeInsets.symmetric(vertical: 8),
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                          margin: const EdgeInsets.symmetric(vertical: 6),
+                          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
                           decoration: BoxDecoration(
                             color: const Color(0xFF0D4F3C).withOpacity(0.12),
                             border: Border.all(color: const Color(0xFFC9A227), width: 1.5),
@@ -319,7 +361,7 @@ jobs:
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontFamily: 'UthmaniFont',
-                              fontSize: 19,
+                              fontSize: 18,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF0D4F3C),
                             ),
@@ -329,11 +371,11 @@ jobs:
                       if (sNum != 1 && sNum != 9) {
                         widgets.add(
                           const Padding(
-                            padding: EdgeInsets.only(bottom: 6),
+                            padding: EdgeInsets.only(bottom: 4),
                             child: Text(
                               'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 19, height: 1.6),
+                              style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 18, height: 1.5),
                             ),
                           ),
                         );
@@ -348,14 +390,15 @@ jobs:
                 }
               }
               flush();
+              onTextReady(plainBuf.toString());
               return widgets;
             }
 
             @override
             Widget build(BuildContext context) {
               return Container(
-                margin: const EdgeInsets.all(10),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                margin: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFAF6EE),
                   border: Border.all(color: const Color(0xFFC9A227), width: 2),
@@ -365,25 +408,46 @@ jobs:
                   children: [
                     Expanded(
                       child: FutureBuilder(
-                        future: _buildPageWidgets(),
+                        future: _buildPageData(),
                         builder: (_, snap) {
                           if (!snap.hasData) {
                             return const Center(child: CircularProgressIndicator(color: Color(0xFF0D4F3C)));
                           }
                           final items = (snap.data as List).cast<Widget>();
-                          return SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: items,
+                          return LayoutBuilder(
+                            builder: (_, box) => FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.topCenter,
+                              child: SizedBox(
+                                width: box.maxWidth,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: items,
+                                ),
+                              ),
                             ),
                           );
                         },
                       ),
                     ),
-                    const Divider(color: Color(0xFFC9A227), height: 12),
-                    Text(
-                      '﴿ $pageNumber ﴾',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C)),
+                    const Divider(color: Color(0xFFC9A227), height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.copy, size: 20, color: Color(0xFF0D4F3C)),
+                          onPressed: onCopy,
+                        ),
+                        Text(
+                          '﴿ $pageNumber ﴾',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C)),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.share, size: 20, color: Color(0xFF0D4F3C)),
+                          onPressed: onCopy,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -405,4 +469,4 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
-      
+        
