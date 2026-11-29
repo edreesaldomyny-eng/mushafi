@@ -88,11 +88,11 @@ jobs:
             const SplashLoader({super.key});
 
             @override
-            State<SplashLoader> createState() => _SplashLoaderState();
+            State createState() => _SplashLoaderState();
           }
 
-          class _SplashLoaderState extends State<SplashLoader> {
-            List> surahs = [];
+          class _SplashLoaderState extends State {
+            List surahs = [];
             int lastPage = 1;
             bool loading = true;
 
@@ -102,17 +102,17 @@ jobs:
               _initData();
             }
 
-            Future<void> _initData() async {
+            Future _initData() async {
               final prefs = await SharedPreferences.getInstance();
               lastPage = prefs.getInt('last_page') ?? 1;
               final xmlStr = await rootBundle.loadString('assets/quran/quran-uthmani.xml');
               final doc = XmlDocument.parse(xmlStr);
-              final loaded = >[];
+              final loaded = [];
 
               for (final s in doc.findAllElements('sura')) {
                 final idx = int.parse(s.getAttribute('index')!);
                 final name = s.getAttribute('name')!;
-                final ayahs = <int, String>{};
+                final ayahs = {};
                 for (final a in s.findAllElements('aya')) {
                   final aIdx = int.parse(a.getAttribute('index')!);
                   final txt = a.getAttribute('text')!;
@@ -144,12 +144,12 @@ jobs:
 
           class ReaderScreen extends StatefulWidget {
             final int initialPage;
-            final List> surahs;
+            final List surahs;
 
             const ReaderScreen({super.key, required this.initialPage, required this.surahs});
 
             @override
-            State<ReaderScreen> createState() => _ReaderScreenState();
+            State createState() => _ReaderScreenState();
           }
 
           class _ReaderScreenState extends State<ReaderScreen> {
@@ -164,7 +164,7 @@ jobs:
               _controller = PageController(initialPage: currentPage - 1);
             }
 
-            Future<void> _savePage(int p) async {
+            Future _savePage(int p) async {
               final prefs = await SharedPreferences.getInstance();
               await prefs.setInt('last_page', p);
             }
@@ -197,7 +197,7 @@ jobs:
               );
             }
 
-            Future<void> _jumpToSurah(int targetSurah) async {
+            Future _jumpToSurah(int targetSurah) async {
               for (int p = 1; p <= 604; p++) {
                 final pad = p.toString().padLeft(3, '0');
                 final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
@@ -251,7 +251,7 @@ jobs:
 
           class MushafPageView extends StatelessWidget {
             final int pageNumber;
-            final List> surahs;
+            final List surahs;
             final double scale;
 
             const MushafPageView({
@@ -261,7 +261,7 @@ jobs:
               required this.scale,
             });
 
-            Future<List<Widget>> _buildPageWidgets() async {
+            Future _buildPageWidgets() async {
               final pad = pageNumber.toString().padLeft(3, '0');
               final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
               final decoded = jsonDecode(raw);
@@ -341,8 +341,8 @@ jobs:
                     }
                   }
 
-                  final sObj = surahs.firstWhere((e) => e['i'] == sNum, orElse: () => {'a': <int, String>{}});
-                  final aMap = (sObj['a'] as Map<int, String>?) ?? {};
+                  final sObj = surahs.firstWhere((e) => e['i'] == sNum, orElse: () => {'a': {}});
+                  final aMap = (sObj['a'] as Map?) ?? {};
                   final txt = aMap[aNum] ?? '';
                   if (txt.isNotEmpty) curAyahs.add(txt);
                 }
@@ -364,16 +364,17 @@ jobs:
                 child: Column(
                   children: [
                     Expanded(
-                      child: FutureBuilder<List<Widget>>(
+                      child: FutureBuilder(
                         future: _buildPageWidgets(),
                         builder: (_, snap) {
                           if (!snap.hasData) {
                             return const Center(child: CircularProgressIndicator(color: Color(0xFF0D4F3C)));
                           }
+                          final items = (snap.data as List).cast<Widget>();
                           return SingleChildScrollView(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: snap.data!,
+                              children: items,
                             ),
                           );
                         },
@@ -392,6 +393,7 @@ jobs:
           EOF
 
           sed -i 's/^          //' pubspec.yaml lib/main.dart
+          sed -i 's/List>/List/g' lib/main.dart
           flutter pub get
           flutter build web --release --no-wasm-dry-run --base-href "/mushafi/"
           tar -cvf artifact.tar -C build/web .
