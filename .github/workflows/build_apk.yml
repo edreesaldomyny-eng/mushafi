@@ -17,10 +17,12 @@ jobs:
 
       - name: Create Quran Repository & Page Parser
         run: |
-          mkdir -p lib/features/quran/data test
+          rm -f test/widget_test.dart
+          mkdir -p lib/features/quran/data test assets/mushaf/fonts
+          cp assets/fonts/AmiriQuran-Regular.ttf assets/mushaf/fonts/AmiriQuran.ttf || curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf
 
           cat << 'EOF' > lib/features/quran/data/surah_metadata.dart
-          const List> kSurahMeta = [
+          const List kSurahMeta = [
             {'n': 1, 'm': true, 'p': 1}, {'n': 2, 'm': false, 'p': 2}, {'n': 3, 'm': false, 'p': 50}, {'n': 4, 'm': false, 'p': 77},
             {'n': 5, 'm': false, 'p': 106}, {'n': 6, 'm': true, 'p': 128}, {'n': 7, 'm': true, 'p': 151}, {'n': 8, 'm': false, 'p': 177},
             {'n': 9, 'm': false, 'p': 187}, {'n': 10, 'm': true, 'p': 208}, {'n': 11, 'm': true, 'p': 221}, {'n': 12, 'm': true, 'p': 235},
@@ -78,7 +80,7 @@ jobs:
               for (final sNode in doc.findAllElements('sura')) {
                 final sNum = int.parse(sNode.getAttribute('index')!);
                 final sName = sNode.getAttribute('name')!;
-                final meta = kSurahMeta[sNum - 1];
+                final meta = kSurahMeta[sNum - 1] as Map;
                 final ayahs = <AyahEntity>[];
 
                 for (final aNode in sNode.findAllElements('aya')) {
@@ -105,11 +107,11 @@ jobs:
               return surahs;
             }
 
-            Future> loadPageData(int pageNumber) async {
+            Future loadPageData(int pageNumber) async {
               await loadAllSurahs();
               final pad = pageNumber.toString().padLeft(3, '0');
               final raw = await rootBundle.loadString('assets/mushaf/pages/page-$pad.json');
-              final decoded = json.decode(raw) as Map<String, dynamic>;
+              final decoded = json.decode(raw) as Map;
               return {'layout': decoded, 'ayahMap': _ayahMap!};
             }
           }
@@ -150,15 +152,12 @@ jobs:
                 final pad = p.toString().padLeft(3, '0');
                 final file = File('assets/mushaf/pages/page-$pad.json');
                 expect(file.existsSync(), true, reason: 'Missing page-$pad.json');
-                final data = json.decode(file.readAsStringSync()) as Map<String, dynamic>;
+                final data = json.decode(file.readAsStringSync()) as Map;
                 expect((data['lines'] as List).isNotEmpty, true);
               }
             });
           }
           EOF
-                    mkdir -p assets/mushaf/fonts
-          cp assets/fonts/AmiriQuran-Regular.ttf assets/mushaf/fonts/AmiriQuran.ttf || curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf
-          
           flutter pub get
           flutter test
 
