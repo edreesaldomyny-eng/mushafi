@@ -20,7 +20,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Extract App & Build Web Preview
+      - name: Build Web Preview
         run: |
           mkdir -p assets/mushaf/fonts
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
@@ -32,78 +32,17 @@ jobs:
           s = "\n".join(l[10:] if l.startswith("          ") else l for l in m.splitlines())
           s = s.replace("List>", "List").replace("import 'dart:io';", "").replace("final f = File('${dir.path}/a_${r['id']}_$pad.mp3');", "final f = null;").replace("if (await f.exists()) {", "if (false) {").replace("await player.setFilePath(f.path);", "")
           s = s.replace("'c': s.findAllElements('aya').length,", "'c': s.findAllElements('aya').length, 'a': {for (final a in s.findAllElements('aya')) a.getAttribute('index')!: '${a.getAttribute('text')} ﴿${a.getAttribute('index')}﴾'},")
-          old_loop = """                        for (final l in lines) {
-                          final t = l['line_type'] ?? 'ayah';
-                          if (t == 'surah_name') {
-                            final sName = widget.surahs.firstWhere((e) => e['i'] == (l['surah_number'] ?? 1), orElse: () => {'n': ''})['n'];
-                            ws.add(Container(
-                              margin: const EdgeInsets.symmetric(vertical: 4),
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(color: const Color(0xFF0D4F3C).withOpacity(0.12), border: Border.all(color: const Color(0xFFC9A227)), borderRadius: BorderRadius.circular(8)),
-                              child: Text('سُورَةُ $sName', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'UthmaniFont', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C))),
-                            ));
-                          } else if (t == 'basmallah') {
-                            ws.add(const Text('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 18)));
-                          } else {
-                            final lt = ((l['words'] as List?) ?? []).map((w) => w['text'] ?? '').join(' ').trim();
-                            if (lt.isNotEmpty) {
-                              buf.writeln(lt);
-                              ws.add(FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(lt, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 21 * scale, height: 1.65)),
-                              ));
-                            }
-                          }
-                        }"""
-          new_loop = """                        final seenAyahs = <String>{};
-                        final pageTexts = <String>[];
-                        for (final l in lines) {
-                          final t = l['line_type'] ?? 'ayah';
-                          if (t == 'surah_name') {
-                            if (pageTexts.isNotEmpty) {
-                              final joined = pageTexts.join(' ');
-                              buf.writeln(joined);
-                              ws.add(Text(joined, textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 22 * scale, height: 1.85)));
-                              pageTexts.clear();
-                            }
-                            final sName = widget.surahs.firstWhere((e) => e['i'] == (l['surah_number'] ?? 1), orElse: () => {'n': ''})['n'];
-                            ws.add(Container(
-                              margin: const EdgeInsets.symmetric(vertical: 6),
-                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-                              decoration: BoxDecoration(color: const Color(0xFF0D4F3C).withOpacity(0.12), border: Border.all(color: const Color(0xFFC9A227), width: 1.5), borderRadius: BorderRadius.circular(10)),
-                              child: Text('سُورَةُ $sName', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'UthmaniFont', fontSize: 19, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C))),
-                            ));
-                          } else if (t == 'basmallah') {
-                            ws.add(const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Text('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 19))));
-                          } else {
-                            for (final w in ((l['words'] as List?) ?? [])) {
-                              final loc = (w['location'] ?? '').toString().split(':');
-                              if (loc.length >= 2) {
-                                final key = '${loc[0]}:${loc[1]}';
-                                if (seenAyahs.add(key)) {
-                                  final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == loc[0], orElse: () => {'a': {}});
-                                  final txt = ((sObj['a'] as Map?) ?? {})[loc[1]] ?? '';
-                                  if (txt.isNotEmpty) pageTexts.add(txt);
-                                }
-                              }
-                            }
-                          }
-                        }
-                        if (pageTexts.isNotEmpty) {
-                          final joined = pageTexts.join(' ');
-                          buf.writeln(joined);
-                          ws.add(Text(joined, textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 22 * scale, height: 1.85)));
-                        }"""
-          if old_loop in s:
-              s = s.replace(old_loop, new_loop)
+          s = s.replace("final lt = ((l['words'] as List?) ?? []).map((w) => w['text'] ?? '').join(' ').trim();", "final seen = <String>{}; final lt = ((l['words'] as List?) ?? []).map((w) { final loc = (w['location'] ?? '').toString().split(':'); if (loc.length < 2 || !seen.add('${loc[0]}:${loc[1]}')) return ''; final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == loc[0], orElse: () => {'a': {}}); return ((sObj['a'] as Map?) ?? {})[loc[1]] ?? ''; }).where((x) => x.isNotEmpty).join(' ');")
           open("lib/main.dart", "w", encoding="utf-8").write(s)
           PY
           flutter pub get
           flutter build web --release --no-wasm-dry-run --base-href "/mushafi/"
+          tar -cvf artifact.tar -C build/web .
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          path: build/web
+          name: github-pages
+          path: artifact.tar
 
       - id: deployment
         uses: actions/deploy-pages@v4
