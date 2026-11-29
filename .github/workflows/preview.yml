@@ -22,8 +22,12 @@ jobs:
 
       - name: Build Web Preview
         run: |
+          sed -i "/import 'dart:io';/d" lib/main.dart
+          sed -i 's/final f = File.*/final f = null;/g' lib/main.dart
+          sed -i 's/await f.exists()/false/g' lib/main.dart
+          sed -i 's/await player.setFilePath(f.path);/;/g' lib/main.dart
           flutter pub get
-          flutter build web --release --base-href "/mushafi/"
+          flutter build web --release --no-wasm-dry-run --base-href "/mushafi/"
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -31,3 +35,4 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
+        
