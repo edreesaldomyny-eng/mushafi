@@ -1,10 +1,10 @@
-name: Build Mushafi App
+name: Build Mushafi Final
 
 on:
   workflow_dispatch:
 
 jobs:
-  build_mushafi:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,18 +16,19 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Setup & Build Mushafi APK
+      - name: Configure & Build APK
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/g' android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/g' android/app/build.gradle
           fi
+          grep -q "INTERNET" android/app/src/main/AndroidManifest.xml || sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           mkdir -p assets/mushaf/fonts
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
           cat << 'EOF' > pubspec.yaml
           name: mushafi
-          description: "تطبيق مصحفي"
+          description: "مصحفي"
           publish_to: 'none'
           version: 1.0.0+1
           environment:
@@ -55,79 +56,414 @@ jobs:
               - assets/mushaf/fonts/
           EOF
           flutter pub get
-      - name: Generate App & Build APK
-        run: |
-          python3 -c '
-          import base64
-          code = """import "dart:convert";import "dart:io";import "package:flutter/material.dart";import "package:flutter/services.dart";import "package:flutter_localizations/flutter_localizations.dart";import "package:shared_preferences/shared_preferences.dart";import "package:xml/xml.dart";import "package:just_audio/just_audio.dart";import "package:path_provider/path_provider.dart";import "package:dio/dio.dart";import "package:share_plus/share_plus.dart";
-          const kPages=[1,2,50,77,106,128,151,177,187,208,221,235,249,255,262,267,282,293,305,312,322,332,342,350,359,367,377,385,396,404,411,415,418,428,434,440,446,453,458,467,477,483,489,496,499,502,507,511,515,518,520,523,526,528,531,534,537,542,545,549,551,553,554,556,558,560,562,564,566,568,570,572,574,575,577,578,580,582,583,585,586,587,587,589,590,591,591,592,593,594,595,595,596,596,597,597,598,598,599,599,600,600,601,601,601,602,602,602,603,603,603,604,604,604];
-          const kRec=[{"id":"afs","n":"مشاري العفاسي","u":"https://server8.mp3quran.net/afs/"},{"id":"minsh","n":"محمد صديق المنشاوي","u":"https://server10.mp3quran.net/minsh/"},{"id":"husr","n":"محمود خليل الحصري","u":"https://server13.mp3quran.net/husr/"},{"id":"basit","n":"عبدالباسط عبدالصمد","u":"https://server7.mp3quran.net/basit/"},{"id":"sds","n":"عبدالرحمن السديس","u":"https://server11.mp3quran.net/sds/"},{"id":"maher","n":"ماهر المعيقلي","u":"https://server12.mp3quran.net/maher/"}];
-          void main()=>runApp(const App());
-          class App extends StatefulWidget{const App({super.key});@override State<App> createState()=>_AppState();}
-          class _AppState extends State<App>{
-            bool d=false;
-            @override void initState(){super.initState();SharedPreferences.getInstance().then((p)=>setState(()=>d=p.getBool("d")??false));}
-            @override Widget build(BuildContext c){
-              const g=Color(0xFF0D4F3C),au=Color(0xFFC9A227);
-              return MaterialApp(title:"مصحفي",debugShowCheckedModeBanner:false,locale:const Locale("ar","SA"),supportedLocales:const[Locale("ar","SA")],localizationsDelegates:const[GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],themeMode:d?ThemeMode.dark:ThemeMode.light,theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:g,primary:g,secondary:au),appBarTheme:const AppBarTheme(backgroundColor:g,foregroundColor:Colors.white,centerTitle:true)),darkTheme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:g,primary:g,secondary:au,brightness:Brightness.dark),appBarTheme:const AppBarTheme(backgroundColor:Color(0xFF0A3A2C),foregroundColor:Colors.white,centerTitle:true)),home:Home(d:d,onD:(v)async{final p=await SharedPreferences.getInstance();await p.setBool("d",v);setState(()=>d=v);}));
-            }
+          cat << 'EOF' > lib/main.dart
+          import 'dart:convert';
+          import 'dart:io';
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_localizations/flutter_localizations.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:xml/xml.dart';
+          import 'package:just_audio/just_audio.dart';
+          import 'package:path_provider/path_provider.dart';
+          import 'package:dio/dio.dart';
+          import 'package:share_plus/share_plus.dart';
+
+          const kPages = [1,2,50,77,106,128,151,177,187,208,221,235,249,255,262,267,282,293,305,312,322,332,342,350,359,367,377,385,396,404,411,415,418,428,434,440,446,453,458,467,477,483,489,496,499,502,507,511,515,518,520,523,526,528,531,534,537,542,545,549,551,553,554,556,558,560,562,564,566,568,570,572,574,575,577,578,580,582,583,585,586,587,587,589,590,591,591,592,593,594,595,595,596,596,597,597,598,598,599,599,600,600,601,601,601,602,602,602,603,603,603,604,604,604];
+          const kRec = [
+            {'id': 'afs', 'n': 'مشاري راشد العفاسي', 'u': 'https://server8.mp3quran.net/afs/'},
+            {'id': 'minsh', 'n': 'محمد صديق المنشاوي', 'u': 'https://server10.mp3quran.net/minsh/'},
+            {'id': 'husr', 'n': 'محمود خليل الحصري', 'u': 'https://server13.mp3quran.net/husr/'},
+            {'id': 'basit', 'n': 'عبدالباسط عبدالصمد', 'u': 'https://server7.mp3quran.net/basit/'},
+            {'id': 'sds', 'n': 'عبدالرحمن السديس', 'u': 'https://server11.mp3quran.net/sds/'},
+            {'id': 'maher', 'n': 'ماهر المعيقلي', 'u': 'https://server12.mp3quran.net/maher/'},
+          ];
+
+          void main() => runApp(const MushafiApp());
+
+          class MushafiApp extends StatefulWidget {
+            const MushafiApp({super.key});
+            @override
+            State<MushafiApp> createState() => _MushafiAppState();
           }
-          class Home extends StatefulWidget{final bool d;final ValueChanged<bool> onD;const Home({super.key,required this.d,required this.onD});@override State<Home> createState()=>_HomeState();}
-          class _HomeState extends State<Home>{
-            int tab=0,lp=1,rec=0,playS=0;double sc=1.0;List> surahs=[],bms=[];final pl=AudioPlayer();
-            @override void initState(){super.initState();_load();}
-            Future<void> _load()async{
-              final x=await rootBundle.loadString("assets/quran/quran-uthmani.xml");
-              final doc=XmlDocument.parse(x);
-              surahs=doc.findAllElements("sura").map((s)=>{"i":int.parse(s.getAttribute("index")!),"n":s.getAttribute("name")!,"c":s.findAllElements("aya").length}).toList();
-              await _pref();
+
+          class _MushafiAppState extends State<MushafiApp> {
+            bool dark = false;
+            @override
+            void initState() {
+              super.initState();
+              SharedPreferences.getInstance().then((p) {
+                if (mounted) setState(() => dark = p.getBool('d') ?? false);
+              });
             }
-            Future<void> _pref()async{final p=await SharedPreferences.getInstance();setState((){lp=p.getInt("lp")??1;sc=p.getDouble("sc")??1.0;bms=(p.getStringList("bms")??[]).map((e)=>json.decode(e) as Map<String,dynamic>).toList();});}
-            @override Widget build(BuildContext c){
-              final views=[
-                ListView(padding:const EdgeInsets.all(16),children:[Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF0D4F3C),Color(0xFF166B52)]),borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFFC9A227),width:1.5)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",style:TextStyle(fontFamily:"UthmaniFont",color:Color(0xFFC9A227),fontSize:18)),const SizedBox(height:8),const Text("مُصحفي — مصحف المدينة النبوية",style:TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),Text("آخر صفحة: $lp",style:const TextStyle(color:Colors.white70)),const SizedBox(height:12),ElevatedButton.icon(style:ElevatedButton.styleFrom(backgroundColor:const Color(0xFFC9A227),foregroundColor:Colors.black),icon:const Icon(Icons.menu_book),label:const Text("متابعة القراءة",style:TextStyle(fontWeight:FontWeight.bold)),onPressed:()async{await Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:lp,surahs:surahs)));_pref();})]))]),
-                surahs.isEmpty?const Center(child:CircularProgressIndicator()):ListView.separated(itemCount:surahs.length,separatorBuilder:(_,__)=>const Divider(height:1),itemBuilder:(_,i){final s=surahs[i],sp=kPages[s["i"]-1];return ListTile(leading:CircleAvatar(backgroundColor:const Color(0xFF0D4F3C),foregroundColor:const Color(0xFFC9A227),child:Text("${s["i"]}")),title:Text("سورة ${s["n"]}",style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text("الآيات: ${s["c"]} • صفحة $sp"),onTap:()async{await Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:sp,surahs:surahs)));_pref();});}),
-                bms.isEmpty?const Center(child:Text("لا توجد علامات مرجعية")):ListView.builder(itemCount:bms.length,itemBuilder:(_,i)=>ListTile(leading:const Icon(Icons.bookmark,color:Color(0xFFC9A227)),title:Text("صفحة ${bms[i]["p"]}"),subtitle:Text("${bms[i]["d"]}"),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:bms[i]["p"],surahs:surahs))))),
-                Column(children:[Padding(padding:const EdgeInsets.all(12),child:DropdownButtonFormField<int>(value:rec,items:List.generate(kRec.length,(i)=>DropdownMenuItem(value:i,child:Text(kRec[i]["n"]!))),onChanged:(v){if(v!=null){pl.stop();setState((){rec=v;playS=0;});}})),Expanded(child:ListView.builder(itemCount:surahs.length,itemBuilder:(_,i){final s=surahs[i],idx=s["i"] as int;return ListTile(title:Text("سورة ${s["n"]}"),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(icon:const Icon(Icons.download),onPressed:()async{final r=kRec[rec],dir=await getApplicationDocumentsDirectory(),pad=idx.toString().padLeft(3,"0");await Dio().download("${r["u"]}$pad.mp3","${dir.path}/a_${r["id"]}_$pad.mp3");if(mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text("تم تنزيل سورة ${s["n"]}")));}),IconButton(icon:Icon(playS==idx?Icons.pause_circle:Icons.play_circle,color:const Color(0xFF0D4F3C),size:32),onPressed:()async{if(playS==idx){pl.pause();setState(()=>playS=0);}else{final r=kRec[rec],dir=await getApplicationDocumentsDirectory(),pad=idx.toString().padLeft(3,"0"),f=File("${dir.path}/a_${r["id"]}_$pad.mp3");setState(()=>playS=idx);if(await f.exists()){await pl.setFilePath(f.path);}else{await pl.setUrl("${r["u"]}$pad.mp3");}await pl.play();}})]));}))]),
-                ListView(padding:const EdgeInsets.all(16),children:[SwitchListTile(title:const Text("الوضع الداكن"),value:widget.d,onChanged:widget.onD),ListTile(title:const Text("حجم الخط"),subtitle:Slider(value:sc,min:0.8,max:1.5,onChanged:(v)async{final p=await SharedPreferences.getInstance();await p.setDouble("sc",v);setState(()=>sc=v);})),const Padding(padding:EdgeInsets.all(12),child:Text("النص القرآني: Tanzil Project v1.1 (CC BY 3.0) • مصحف المدينة (604 صفحات).",style:TextStyle(fontSize:12,color:Colors.grey)))])
-              ];
-              return Scaffold(appBar:AppBar(title:const Text("مُصحفي",style:TextStyle(fontWeight:FontWeight.bold))),body:views[tab],bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){setState(()=>tab=i);_pref();},destinations:const[NavigationDestination(icon:Icon(Icons.home),label:"الرئيسية"),NavigationDestination(icon:Icon(Icons.menu_book),label:"المصحف"),NavigationDestination(icon:Icon(Icons.bookmark),label:"العلامات"),NavigationDestination(icon:Icon(Icons.headphones),label:"التلاوة"),NavigationDestination(icon:Icon(Icons.settings),label:"الإعدادات")]));
-            }
-          }
-          class Reader extends StatefulWidget{final int initP;final List> surahs;const Reader({super.key,required this.initP,required this.surahs});@override State<Reader> createState()=>_ReaderState();}
-          class _ReaderState extends State<Reader>{
-            late PageController ctrl;late int p;double sc=1.0;
-            @override void initState(){super.initState();p=widget.initP.clamp(1,604);ctrl=PageController(initialPage:p-1);SharedPreferences.getInstance().then((pr){if(mounted)setState(()=>sc=pr.getDouble("sc")??1.0);});}
-            @override Widget build(BuildContext c){
-              final juz=((p-1)~/20)+1;
-              return Scaffold(
-                appBar:AppBar(title:Text("صفحة $p • الجزء ${juz.clamp(1,30)}"),actions:[
-                  IconButton(icon:const Icon(Icons.bookmark_add),onPressed:()async{final pr=await SharedPreferences.getInstance(),l=pr.getStringList("bms")??[];l.add(json.encode({"p":p,"d":DateTime.now().toString().substring(0,16)}));await pr.setStringList("bms",l);if(mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text("تم حفظ علامة صفحة $p")));}),
-                  IconButton(icon:const Icon(Icons.explore),onPressed:(){final tc=TextEditingController(text:"$p");showDialog(context:c,builder:(cx)=>AlertDialog(title:const Text("انتقال إلى صفحة (1-604)"),content:TextField(controller:tc,keyboardType:TextInputType.number),actions:[ElevatedButton(onPressed:(){final t=(int.tryParse(tc.text)??p).clamp(1,604);Navigator.pop(cx);ctrl.jumpToPage(t-1);},child:const Text("انتقال"))]));})
-                ]),
-                body:PageView.builder(controller:ctrl,itemCount:604,onPageChanged:(i)async{setState(()=>p=i+1);final pr=await SharedPreferences.getInstance();await pr.setInt("lp",i+1);},itemBuilder:(_,i){
-                  final pn=i+1,pad=pn.toString().padLeft(3,"0");
-                  return FutureBuilder<String>(future:rootBundle.loadString("assets/mushaf/pages/page-$pad.json"),builder:(_,sn){
-                    if(!sn.hasData)return const Center(child:CircularProgressIndicator());
-                    final lines=(json.decode(sn.data!)["lines"] as List?)??[],ws=<Widget>[],buf=StringBuffer();
-                    for(final l in lines){
-                      final t=l["line_type"]??"ayah";
-                      if(t=="surah_name"){final sName=widget.surahs.firstWhere((e)=>e["i"]==(l["surah_number"]??1),orElse:()=>{"n":""})["n"];ws.add(Container(margin:const EdgeInsets.symmetric(vertical:4),padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:const Color(0xFF0D4F3C).withOpacity(0.12),border:Border.all(color:const Color(0xFFC9A227)),borderRadius:BorderRadius.circular(8)),child:Text("سُورَةُ $sName",textAlign:TextAlign.center,style:const TextStyle(fontFamily:"UthmaniFont",fontSize:18,fontWeight:FontWeight.bold,color:Color(0xFF0D4F3C)))));}
-                      else if(t=="basmallah"){ws.add(const Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",textAlign:TextAlign.center,style:TextStyle(fontFamily:"UthmaniFont",fontSize:18)));}
-                      else{final lt=((l["words"] as List?)??[]).map((w)=>w["text"]??"").join(" ").trim();if(lt.isNotEmpty){buf.writeln(lt);ws.add(FittedBox(fit:BoxFit.scaleDown,child:Text(lt,textAlign:TextAlign.center,style:TextStyle(fontFamily:"UthmaniFont",fontSize:21*sc,height:1.65))));}}
-                    }
-                    return Container(margin:const EdgeInsets.all(10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(border:Border.all(color:const Color(0xFFC9A227),width:2),borderRadius:BorderRadius.circular(14)),child:Column(children:[Expanded(child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:ws))),const Divider(color:Color(0xFFC9A227)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[IconButton(icon:const Icon(Icons.copy),onPressed:(){Clipboard.setData(ClipboardData(text:buf.toString()));ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content:Text("تم النسخ")));}),Text("﴿ $pn ﴾",style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),IconButton(icon:const Icon(Icons.share),onPressed:()=>Share.share(buf.toString()))])]));
-                  });
-                })
+
+            @override
+            Widget build(BuildContext context) {
+              const green = Color(0xFF0D4F3C);
+              const gold = Color(0xFFC9A227);
+              return MaterialApp(
+                title: 'مصحفي',
+                debugShowCheckedModeBanner: false,
+                locale: const Locale('ar', 'SA'),
+                supportedLocales: const [Locale('ar', 'SA')],
+                localizationsDelegates: const [
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                theme: ThemeData(
+                  useMaterial3: true,
+                  colorScheme: ColorScheme.fromSeed(seedColor: green, primary: green, secondary: gold),
+                  appBarTheme: const AppBarTheme(backgroundColor: green, foregroundColor: Colors.white, centerTitle: true),
+                ),
+                darkTheme: ThemeData(
+                  useMaterial3: true,
+                  colorScheme: ColorScheme.fromSeed(seedColor: green, primary: green, secondary: gold, brightness: Brightness.dark),
+                  appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0A3A2C), foregroundColor: Colors.white, centerTitle: true),
+                ),
+                home: HomeScreen(
+                  dark: dark,
+                  onToggleDark: (v) async {
+                    final p = await SharedPreferences.getInstance();
+                    await p.setBool('d', v);
+                    setState(() => dark = v);
+                  },
+                ),
               );
             }
-          }"""
-          open("lib/main.dart", "w", encoding="utf-8").write(code)
-          '
+          }
+          
+          class HomeScreen extends StatefulWidget {
+            final bool dark;
+            final ValueChanged<bool> onToggleDark;
+            const HomeScreen({super.key, required this.dark, required this.onToggleDark});
+            @override
+            State<HomeScreen> createState() => _HomeScreenState();
+          }
+
+          class _HomeScreenState extends State<HomeScreen> {
+            int tab = 0, lastPage = 1, reciterIdx = 0, playingSurah = 0;
+            double fontScale = 1.0;
+            List> surahs = [], bookmarks = [];
+            final AudioPlayer player = AudioPlayer();
+
+            @override
+            void initState() {
+              super.initState();
+              _init();
+            }
+
+            Future<void> _init() async {
+              final xmlStr = await rootBundle.loadString('assets/quran/quran-uthmani.xml');
+              final doc = XmlDocument.parse(xmlStr);
+              surahs = doc.findAllElements('sura').map((s) => {
+                'i': int.parse(s.getAttribute('index')!),
+                'n': s.getAttribute('name')!,
+                'c': s.findAllElements('aya').length,
+              }).toList();
+              await _reloadPrefs();
+            }
+
+            Future<void> _reloadPrefs() async {
+              final p = await SharedPreferences.getInstance();
+              if (!mounted) return;
+              setState(() {
+                lastPage = p.getInt('lp') ?? 1;
+                fontScale = p.getDouble('sc') ?? 1.0;
+                bookmarks = (p.getStringList('bms') ?? []).map((e) => json.decode(e) as Map<String, dynamic>).toList();
+              });
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final pages = [
+                ListView(padding: const EdgeInsets.all(16), children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFF0D4F3C), Color(0xFF166B52)]),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFC9A227), width: 1.5),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ', style: TextStyle(fontFamily: 'UthmaniFont', color: Color(0xFFC9A227), fontSize: 18)),
+                      const SizedBox(height: 8),
+                      const Text('مُصحفي — مصحف المدينة النبوية', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                      Text('آخر صفحة: $lastPage', style: const TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFC9A227), foregroundColor: Colors.black),
+                        icon: const Icon(Icons.menu_book),
+                        label: const Text('متابعة القراءة', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderScreen(initialPage: lastPage, surahs: surahs)));
+                          _reloadPrefs();
+                        },
+                      ),
+                    ]),
+                  ),
+                ]),
+                surahs.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : ListView.separated(
+                        itemCount: surahs.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final s = surahs[i];
+                          final sp = kPages[(s['i'] as int) - 1];
+                          return ListTile(
+                            leading: CircleAvatar(backgroundColor: const Color(0xFF0D4F3C), foregroundColor: const Color(0xFFC9A227), child: Text('${s['i']}')),
+                            title: Text('سورة ${s['n']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('الآيات: ${s['c']} • صفحة $sp'),
+                            onTap: () async {
+                              await Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderScreen(initialPage: sp, surahs: surahs)));
+                              _reloadPrefs();
+                            },
+                          );
+                        },
+                      ),
+                bookmarks.isEmpty
+                    ? const Center(child: Text('لا توجد علامات مرجعية'))
+                    : ListView.builder(
+                        itemCount: bookmarks.length,
+                        itemBuilder: (_, i) => ListTile(
+                          leading: const Icon(Icons.bookmark, color: Color(0xFFC9A227)),
+                          title: Text('صفحة ${bookmarks[i]['p']}'),
+                          subtitle: Text('${bookmarks[i]['d']}'),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderScreen(initialPage: bookmarks[i]['p'], surahs: surahs))),
+                        ),
+                      ),
+                Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: DropdownButtonFormField<int>(
+                      value: reciterIdx,
+                      items: List.generate(kRec.length, (i) => DropdownMenuItem(value: i, child: Text(kRec[i]['n']!))),
+                      onChanged: (v) {
+                        if (v != null) {
+                          player.stop();
+                          setState(() { reciterIdx = v; playingSurah = 0; });
+                        }
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: surahs.length,
+                      itemBuilder: (_, i) {
+                        final s = surahs[i];
+                        final idx = s['i'] as int;
+                        return ListTile(
+                          title: Text('سورة ${s['n']}'),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(
+                              icon: const Icon(Icons.download),
+                              onPressed: () async {
+                                final r = kRec[reciterIdx];
+                                final dir = await getApplicationDocumentsDirectory();
+                                final pad = idx.toString().padLeft(3, '0');
+                                await Dio().download('${r['u']}$pad.mp3', '${dir.path}/a_${r['id']}_$pad.mp3');
+                                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم تنزيل سورة ${s['n']}')));
+                              },
+                            ),
+                            IconButton(
+                              icon: Icon(playingSurah == idx ? Icons.pause_circle : Icons.play_circle, color: const Color(0xFF0D4F3C), size: 32),
+                              onPressed: () async {
+                                if (playingSurah == idx) {
+                                  await player.pause();
+                                  setState(() => playingSurah = 0);
+                                } else {
+                                  final r = kRec[reciterIdx];
+                                  final dir = await getApplicationDocumentsDirectory();
+                                  final pad = idx.toString().padLeft(3, '0');
+                                  final f = File('${dir.path}/a_${r['id']}_$pad.mp3');
+                                  setState(() => playingSurah = idx);
+                                  if (await f.exists()) {
+                                    await player.setFilePath(f.path);
+                                  } else {
+                                    await player.setUrl('${r['u']}$pad.mp3');
+                                  }
+                                  await player.play();
+                                }
+                              },
+                            ),
+                          ]),
+                        );
+                      },
+                    ),
+                  ),
+                ]),
+                ListView(padding: const EdgeInsets.all(16), children: [
+                  SwitchListTile(title: const Text('الوضع الداكن'), value: widget.dark, onChanged: widget.onToggleDark),
+                  ListTile(
+                    title: const Text('حجم الخط'),
+                    subtitle: Slider(
+                      value: fontScale,
+                      min: 0.8,
+                      max: 1.5,
+                      onChanged: (v) async {
+                        final p = await SharedPreferences.getInstance();
+                        await p.setDouble('sc', v);
+                        setState(() => fontScale = v);
+                      },
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('النص القرآني: Tanzil Project v1.1 (CC BY 3.0) • مصحف المدينة (604 صفحات، 15 سطراً).', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ),
+                ]),
+              ];
+
+              return Scaffold(
+                appBar: AppBar(title: const Text('مُصحفي', style: TextStyle(fontWeight: FontWeight.bold))),
+                body: pages[tab],
+                bottomNavigationBar: NavigationBar(
+                  selectedIndex: tab,
+                  onDestinationSelected: (i) { setState(() => tab = i); _reloadPrefs(); },
+                  destinations: const [
+                    NavigationDestination(icon: Icon(Icons.home), label: 'الرئيسية'),
+                    NavigationDestination(icon: Icon(Icons.menu_book), label: 'المصحف'),
+                    NavigationDestination(icon: Icon(Icons.bookmark), label: 'العلامات'),
+                    NavigationDestination(icon: Icon(Icons.headphones), label: 'التلاوة'),
+                    NavigationDestination(icon: Icon(Icons.settings), label: 'الإعدادات'),
+                  ],
+                ),
+              );
+            }
+          }
+          class ReaderScreen extends StatefulWidget {
+            final int initialPage;
+            final List> surahs;
+            const ReaderScreen({super.key, required this.initialPage, required this.surahs});
+            @override
+            State<ReaderScreen> createState() => _ReaderScreenState();
+          }
+
+          class _ReaderScreenState extends State<ReaderScreen> {
+            late PageController ctrl;
+            late int page;
+            double scale = 1.0;
+
+            @override
+            void initState() {
+              super.initState();
+              page = widget.initialPage.clamp(1, 604);
+              ctrl = PageController(initialPage: page - 1);
+              SharedPreferences.getInstance().then((p) {
+                if (mounted) setState(() => scale = p.getDouble('sc') ?? 1.0);
+              });
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final juz = ((page - 1) ~/ 20) + 1;
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text('صفحة $page • الجزء ${juz.clamp(1, 30)}'),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.bookmark_add),
+                      onPressed: () async {
+                        final pr = await SharedPreferences.getInstance();
+                        final l = pr.getStringList('bms') ?? [];
+                        l.add(json.encode({'p': page, 'd': DateTime.now().toString().substring(0, 16)}));
+                        await pr.setStringList('bms', l);
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم حفظ علامة صفحة $page')));
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.explore),
+                      onPressed: () {
+                        final tc = TextEditingController(text: '$page');
+                        showDialog(
+                          context: context,
+                          builder: (cx) => AlertDialog(
+                            title: const Text('انتقال إلى صفحة (1-604)'),
+                            content: TextField(controller: tc, keyboardType: TextInputType.number),
+                            actions: [
+                              ElevatedButton(
+                                onPressed: () {
+                                  final t = (int.tryParse(tc.text) ?? page).clamp(1, 604);
+                                  Navigator.pop(cx);
+                                  ctrl.jumpToPage(t - 1);
+                                },
+                                child: const Text('انتقال'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                body: PageView.builder(
+                  controller: ctrl,
+                  itemCount: 604,
+                  onPageChanged: (i) async {
+                    setState(() => page = i + 1);
+                    final pr = await SharedPreferences.getInstance();
+                    await pr.setInt('lp', i + 1);
+                  },
+                  itemBuilder: (_, i) {
+                    final pn = i + 1;
+                    final pad = pn.toString().padLeft(3, '0');
+                    return FutureBuilder<String>(
+                      future: rootBundle.loadString('assets/mushaf/pages/page-$pad.json'),
+                      builder: (_, sn) {
+                        if (!sn.hasData) return const Center(child: CircularProgressIndicator());
+                        final lines = (json.decode(sn.data!)['lines'] as List?) ?? [];
+                        final ws = <Widget>[];
+                        final buf = StringBuffer();
+                        for (final l in lines) {
+                          final t = l['line_type'] ?? 'ayah';
+                          if (t == 'surah_name') {
+                            final sName = widget.surahs.firstWhere((e) => e['i'] == (l['surah_number'] ?? 1), orElse: () => {'n': ''})['n'];
+                            ws.add(Container(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(color: const Color(0xFF0D4F3C).withOpacity(0.12), border: Border.all(color: const Color(0xFFC9A227)), borderRadius: BorderRadius.circular(8)),
+                              child: Text('سُورَةُ $sName', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'UthmaniFont', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0D4F3C))),
+                            ));
+                          } else if (t == 'basmallah') {
+                            ws.add(const Text('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ', textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 18)));
+                          } else {
+                            final lt = ((l['words'] as List?) ?? []).map((w) => w['text'] ?? '').join(' ').trim();
+                            if (lt.isNotEmpty) {
+                              buf.writeln(lt);
+                              ws.add(FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(lt, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 21 * scale, height: 1.65)),
+                              ));
+                            }
+                          }
+                        }
+                        return Container(
+                          margin: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(border: Border.all(color: const Color(0xFFC9A227), width: 2), borderRadius: BorderRadius.circular(14)),
+                          child: Column(children: [
+                            Expanded(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: ws))),
+                            const Divider(color: Color(0xFFC9A227)),
+                            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                              IconButton(icon: const Icon(Icons.copy), onPressed: () { Clipboard.setData(ClipboardData(text: buf.toString())); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم النسخ'))); }),
+                              Text('﴿ $pn ﴾', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              IconButton(icon: const Icon(Icons.share), onPressed: () => Share.share(buf.toString())),
+                            ]),
+                          ]),
+                        );
+                      },
+                    );
+                  },
+                ),
+              );
+            }
+          }
+          EOF
           flutter build apk --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mushafi-complete-v1-apk
+          name: mushafi-final-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          
