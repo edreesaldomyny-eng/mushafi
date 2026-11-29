@@ -462,6 +462,28 @@ jobs:
           }
           EOF
           sed -i 's/List>/List/g' lib/main.dart     
+          python3 - << 'PY'
+          s = open("lib/main.dart", encoding="utf-8").read()
+          old = "final lt = ((l['words'] as List?) ?? []).map((w) => w['text'] ?? '').join(' ').trim();"
+          new = """final words = (l['words'] as List?) ?? [];
+                            final seen = <String>[];
+                            for (final w in words) {
+                              final loc = (w['location'] ?? '').toString().split(':');
+                              if (loc.length >= 2) {
+                                final key = '${loc[0]}:${loc[1]}';
+                                if (!seen.contains(key)) seen.add(key);
+                              }
+                            }
+                            final lt = seen.map((k) {
+                              final p = k.split(':');
+                              final sObj = widget.surahs.firstWhere((e) => e['i'].toString() == p[0], orElse: () => {'a': {}});
+                              final aMap = (sObj['a'] as Map?) ?? {};
+                              return aMap[p[1]] ?? '';
+                            }).where((x) => x.isNotEmpty).join(' ');"""
+          s = s.replace("'c': s.findAllElements('aya').length,", "'c': s.findAllElements('aya').length, 'a': {for (final a in s.findAllElements('aya')) a.getAttribute('index')!: '${a.getAttribute('text')} ﴿${a.getAttribute('index')}﴾'},")
+          s = s.replace(old, new)
+          open("lib/main.dart", "w", encoding="utf-8").write(s)
+          PY
           flutter build apk --release
 
       - uses: actions/upload-artifact@v4
