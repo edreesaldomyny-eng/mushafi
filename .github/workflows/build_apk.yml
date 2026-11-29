@@ -1,4 +1,4 @@
-name: Phase 1 - Setup Dependencies & Fonts
+name: Build Complete Mushafi App
 
 on:
   workflow_dispatch:
@@ -7,37 +7,77 @@ permissions:
   contents: write
 
 jobs:
-  setup_dependencies:
+  build_complete_app:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
-      - name: Extract QCF2 Fonts from Madinah Mushaf Package
+      - name: Configure Android Permissions & minSdk 26
         run: |
-          sudo apt-get update && sudo apt-get install -y p7zip-full
-          git clone --depth 1 https://github.com/manaf/KFGQPC-Madinah-Mushaf.git temp_mushaf
-          mkdir -p assets/mushaf/fonts temp_extract
-          if [ -f "temp_mushaf/Al_Madinah_Mushaf_Win_Setup-2.1.zip" ]; then
-            7z x temp_mushaf/Al_Madinah_Mushaf_Win_Setup-2.1.zip -otemp_extract -y || true
-            find temp_extract -type f \( -iname "*.exe" -o -iname "*.msi" \) -exec 7z x {} -otemp_extract/inner -y \; || true
-            find temp_extract -type f \( -iname "*QCF2*.ttf" -o -iname "*Uthman*.ttf" -o -iname "*Hafs*.ttf" \) -exec cp {} assets/mushaf/fonts/ \;
+          if [ -f "android/app/build.gradle.kts" ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/g' android/app/build.gradle.kts
+          elif [ -f "android/app/build.gradle" ]; then
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/g' android/app/build.gradle
           fi
-          find temp_mushaf -type f -iname "*.ttf" -exec cp {} assets/mushaf/fonts/ \;
-          rm -rf temp_mushaf temp_extract
-          echo "Fonts available: $(ls -1 assets/mushaf/fonts | wc -l)"
-          ls -1 assets/mushaf/fonts | head -n 15
+          cat << 'EOF' > android/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <application
+                  android:label="مصحفي"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:taskAffinity=""
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                        android:name="io.flutter.embedding.android.NormalTheme"
+                        android:resource="@style/NormalTheme"
+                        />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+              </application>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.PROCESS_TEXT"/>
+                      <data android:mimeType="text/plain"/>
+                  </intent>
+              </queries>
+          </manifest>
+          EOF
 
-      - name: Configure pubspec.yaml with Riverpod, XML, Audio & Assets
+      - name: Setup Dependencies & Uthmani Font
         run: |
+          mkdir -p assets/mushaf/fonts
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
           cat << 'EOF' > pubspec.yaml
           name: mushafi
-          description: "تطبيق مصحفي - القرآن الكريم برواية حفص عن عاصم وفق مصحف المدينة النبوية"
+          description: "تطبيق مصحفي - القرآن الكريم وفق مصحف المدينة النبوية"
           publish_to: 'none'
           version: 1.0.0+1
 
@@ -64,6 +104,10 @@ jobs:
 
           flutter:
             uses-material-design: true
+            fonts:
+              - family: UthmaniFont
+                fonts:
+                  - asset: assets/mushaf/fonts/AmiriQuran.ttf
             assets:
               - assets/quran/
               - assets/mushaf/pages/
@@ -71,11 +115,348 @@ jobs:
           EOF
           flutter pub get
 
-      - name: Commit Phase 1 Changes
+      - name: Generate Complete Mushafi Flutter Application
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add pubspec.yaml pubspec.lock assets/mushaf/fonts
-          git commit -m "Phase 1: Configure dependencies and extract Mushaf fonts" || echo "No changes"
-          git push
-          
+          python3 - << 'PYEOF'
+          import os
+
+          os.makedirs("lib/models", exist_ok=True)
+          os.makedirs("lib/providers", exist_ok=True)
+          os.makedirs("lib/screens", exist_ok=True)
+
+          # 1. Models
+          with open("lib/models/quran_models.dart", "w", encoding="utf-8") as f:
+              f.write('''
+          class Ayah {
+            final int surahIndex;
+            final String surahName;
+            final int index;
+            final String text;
+            final String? bismillah;
+            Ayah({required this.surahIndex, required this.surahName, required this.index, required this.text, this.bismillah});
+          }
+
+          class Surah {
+            final int index;
+            final String name;
+            final List<Ayah> ayahs;
+            Surah({required this.index, required this.name, required this.ayahs});
+          }
+
+          class BookmarkItem {
+            final int page;
+            final String surahName;
+            final int ayahNumber;
+            final String note;
+            final String date;
+            BookmarkItem({required this.page, required this.surahName, required this.ayahNumber, required this.note, required this.date});
+
+            Map<String, dynamic> toJson() => {'page': page, 'surahName': surahName, 'ayahNumber': ayahNumber, 'note': note, 'date': date};
+            factory BookmarkItem.fromJson(Map<String, dynamic> j) => BookmarkItem(
+              page: j['page'] ?? 1,
+              surahName: j['surahName'] ?? '',
+              ayahNumber: j['ayahNumber'] ?? 1,
+              note: j['note'] ?? '',
+              date: j['date'] ?? '',
+            );
+          }
+
+          class Reciter {
+            final String id;
+            final String name;
+            final String baseUrl;
+            const Reciter({required this.id, required this.name, required this.baseUrl});
+          }
+
+          const List<Reciter> kReciters = [
+            Reciter(id: 'afs', name: 'مشاري راشد العفاسي', baseUrl: 'https://server8.mp3quran.net/afs/'),
+            Reciter(id: 'minsh', name: 'محمد صديق المنشاوي (مرتل)', baseUrl: 'https://server10.mp3quran.net/minsh/'),
+            Reciter(id: 'husary', name: 'محمود خليل الحصري', baseUrl: 'https://server13.mp3quran.net/husr/'),
+            Reciter(id: 'basit', name: 'عبدالباسط عبدالصمد (مرتل)', baseUrl: 'https://server7.mp3quran.net/basit/'),
+            Reciter(id: 'sudais', name: 'عبدالرحمن السديس', baseUrl: 'https://server11.mp3quran.net/sds/'),
+            Reciter(id: 'maher', name: 'ماهر المعيقلي', baseUrl: 'https://server12.mp3quran.net/maher/'),
+          ];
+          ''')
+
+          # 2. Providers & Data Loader
+          with open("lib/providers/app_providers.dart", "w", encoding="utf-8") as f:
+              f.write('''
+          import 'dart:convert';
+          import 'dart:io';
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:xml/xml.dart';
+          import 'package:just_audio/just_audio.dart';
+          import 'package:path_provider/path_provider.dart';
+          import 'package:dio/dio.dart';
+          import '../models/quran_models.dart';
+
+          final quranDataProvider = FutureProvider<List<Surah>>((ref) async {
+            final xmlStr = await rootBundle.loadString('assets/quran/quran-uthmani.xml');
+            final doc = XmlDocument.parse(xmlStr);
+            final surahs = <Surah>[];
+            for (final sNode in doc.findAllElements('sura')) {
+              final sIdx = int.parse(sNode.getAttribute('index')!);
+              final sName = sNode.getAttribute('name')!;
+              final ayahs = <Ayah>[];
+              for (final aNode in sNode.findAllElements('aya')) {
+                ayahs.add(Ayah(
+                  surahIndex: sIdx,
+                  surahName: sName,
+                  index: int.parse(aNode.getAttribute('index')!),
+                  text: aNode.getAttribute('text')!,
+                  bismillah: aNode.getAttribute('bismillah'),
+                ));
+              }
+              surahs.add(Surah(index: sIdx, name: sName, ayahs: ayahs));
+            }
+            return surahs;
+          });
+
+          final pageLayoutProvider = FutureProvider.family, int>((ref, pageNum) async {
+            final padded = pageNum.toString().padLeft(3, '0');
+            final jsonStr = await rootBundle.loadString('assets/mushaf/pages/page-\$padded.json');
+            return json.decode(jsonStr) as Map<String, dynamic>;
+          });
+
+          class SettingsState {
+            final bool isDark;
+            final double fontScale;
+            final int lastPage;
+            final String lastSurah;
+            final List<BookmarkItem> bookmarks;
+            SettingsState({required this.isDark, required this.fontScale, required this.lastPage, required this.lastSurah, required this.bookmarks});
+
+            SettingsState copyWith({bool? isDark, double? fontScale, int? lastPage, String? lastSurah, List<BookmarkItem>? bookmarks}) {
+              return SettingsState(
+                isDark: isDark ?? this.isDark,
+                fontScale: fontScale ?? this.fontScale,
+                lastPage: lastPage ?? this.lastPage,
+                lastSurah: lastSurah ?? this.lastSurah,
+                bookmarks: bookmarks ?? this.bookmarks,
+              );
+            }
+          }
+
+          class SettingsNotifier extends StateNotifier<SettingsState> {
+            SettingsNotifier() : super(SettingsState(isDark: false, fontScale: 1.0, lastPage: 1, lastSurah: 'الفاتحة', bookmarks: [])) {
+              _load();
+            }
+
+            Future<void> _load() async {
+              final prefs = await SharedPreferences.getInstance();
+              final bList = prefs.getStringList('bookmarks') ?? [];
+              final parsed = bList.map((e) => BookmarkItem.fromJson(json.decode(e))).toList();
+              state = state.copyWith(
+                isDark: prefs.getBool('isDark') ?? false,
+                fontScale: prefs.getDouble('fontScale') ?? 1.0,
+                lastPage: prefs.getInt('lastPage') ?? 1,
+                lastSurah: prefs.getString('lastSurah') ?? 'الفاتحة',
+                bookmarks: parsed,
+              );
+            }
+
+            Future<void> toggleTheme(bool val) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setBool('isDark', val);
+              state = state.copyWith(isDark: val);
+            }
+
+            Future<void> setFontScale(double val) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setDouble('fontScale', val);
+              state = state.copyWith(fontScale: val);
+            }
+
+            Future<void> saveLastPosition(int page, String surah) async {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt('lastPage', page);
+              await prefs.setString('lastSurah', surah);
+              state = state.copyWith(lastPage: page, lastSurah: surah);
+            }
+
+            Future<void> addBookmark(BookmarkItem item) async {
+              final prefs = await SharedPreferences.getInstance();
+              final updated = [...state.bookmarks, item];
+              await prefs.setStringList('bookmarks', updated.map((e) => json.encode(e.toJson())).toList());
+              state = state.copyWith(bookmarks: updated);
+            }
+
+            Future<void> removeBookmark(int idx) async {
+              final prefs = await SharedPreferences.getInstance();
+              final updated = [...state.bookmarks]..removeAt(idx);
+              await prefs.setStringList('bookmarks', updated.map((e) => json.encode(e.toJson())).toList());
+              state = state.copyWith(bookmarks: updated);
+            }
+
+            String exportBackupJson() {
+              return json.encode({
+                'lastPage': state.lastPage,
+                'lastSurah': state.lastSurah,
+                'fontScale': state.fontScale,
+                'bookmarks': state.bookmarks.map((e) => e.toJson()).toList(),
+              });
+            }
+
+            Future<bool> importBackupJson(String raw) async {
+              try {
+                final data = json.decode(raw);
+                final prefs = await SharedPreferences.getInstance();
+                final page = data['lastPage'] ?? 1;
+                final surah = data['lastSurah'] ?? 'الفاتحة';
+                final scale = (data['fontScale'] ?? 1.0).toDouble();
+                final bRaw = (data['bookmarks'] as List?) ?? [];
+                final parsed = bRaw.map((e) => BookmarkItem.fromJson(e)).toList();
+                await prefs.setInt('lastPage', page);
+                await prefs.setString('lastSurah', surah);
+                await prefs.setDouble('fontScale', scale);
+                await prefs.setStringList('bookmarks', parsed.map((e) => json.encode(e.toJson())).toList());
+                state = state.copyWith(lastPage: page, lastSurah: surah, fontScale: scale, bookmarks: parsed);
+                return true;
+              } catch (_) {
+                return false;
+              }
+            }
+          }
+
+          final settingsProvider = StateNotifierProvider<SettingsNotifier, SettingsState>((ref) => SettingsNotifier());
+
+          class AudioNotifier extends StateNotifier> {
+            final AudioPlayer player = AudioPlayer();
+            AudioNotifier() : super({'reciter': kReciters[0], 'playingSurah': 0, 'isPlaying': false, 'downloading': <String>{}}) {
+              player.playerStateStream.listen((st) {
+                state = {...state, 'isPlaying': st.playing};
+              });
+            }
+
+            void selectReciter(Reciter r) {
+              player.stop();
+              state = {...state, 'reciter': r, 'playingSurah': 0, 'isPlaying': false};
+            }
+
+            Future<File> _localFile(String reciterId, int surahIdx) async {
+              final dir = await getApplicationDocumentsDirectory();
+              final folder = Directory('\${dir.path}/audio/\$reciterId');
+              if (!await folder.exists()) await folder.create(recursive: true);
+              final padded = surahIdx.toString().padLeft(3, '0');
+              return File('\${folder.path}/\$padded.mp3');
+            }
+
+            Future<bool> isDownloaded(String reciterId, int surahIdx) async {
+              final f = await _localFile(reciterId, surahIdx);
+              return f.exists();
+            }
+
+            Future<void> playSurah(int surahIdx) async {
+              final Reciter r = state['reciter'];
+              final file = await _localFile(r.id, surahIdx);
+              state = {...state, 'playingSurah': surahIdx};
+              if (await file.exists()) {
+                await player.setFilePath(file.path);
+              } else {
+                final padded = surahIdx.toString().padLeft(3, '0');
+                await player.setUrl('\${r.baseUrl}\$padded.mp3');
+              }
+              await player.play();
+            }
+
+            Future<void> downloadSurah(int surahIdx) async {
+              final Reciter r = state['reciter'];
+              final key = '\${r.id}_\$surahIdx';
+              final dl = Set<String>.from(state['downloading']);
+              dl.add(key);
+              state = {...state, 'downloading': dl};
+              try {
+                final file = await _localFile(r.id, surahIdx);
+                final padded = surahIdx.toString().padLeft(3, '0');
+                await Dio().download('\${r.baseUrl}\$padded.mp3', file.path);
+              } finally {
+                final dl2 = Set<String>.from(state['downloading']);
+                dl2.remove(key);
+                state = {...state, 'downloading': dl2};
+              }
+            }
+          }
+
+          final audioProvider = StateNotifierProvider<AudioNotifier, Map<String, dynamic>>((ref) => AudioNotifier());
+          ''')
+
+          # 3. Mushaf Reader Screen (604 Pages RTL, 15 lines layout, Go-to, Copy/Share, Bookmark)
+          with open("lib/screens/mushaf_reader_screen.dart", "w", encoding="utf-8") as f:
+              f.write('''
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_riverpod/flutter_riverpod.dart';
+          import 'package:share_plus/share_plus.dart';
+          import '../models/quran_models.dart';
+          import '../providers/app_providers.dart';
+
+          const List<int> kJuzStartPages = [
+            1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+            201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+            402, 422, 442, 462, 482, 502, 522, 542, 562, 582
+          ];
+
+          class MushafReaderScreen extends ConsumerStatefulWidget {
+            final int initialPage;
+            const MushafReaderScreen({super.key, required this.initialPage});
+
+            @override
+            ConsumerState<MushafReaderScreen> createState() => _MushafReaderScreenState();
+          }
+
+          class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
+            late PageController _pageController;
+            late int _currentPage;
+
+            @override
+            void initState() {
+              super.initState();
+              _currentPage = widget.initialPage.clamp(1, 604);
+              _pageController = PageController(initialPage: _currentPage - 1);
+            }
+
+            void _jumpToPage(int p) {
+              final target = p.clamp(1, 604);
+              _pageController.jumpToPage(target - 1);
+              setState(() => _currentPage = target);
+            }
+
+            void _showJumpDialog(List<Surah> surahs) {
+              final pageCtrl = TextEditingController(text: _currentPage.toString());
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                builder: (ctx) => Padding(
+                  padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 20, right: 20, top: 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('الانتقال السريع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: pageCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(labelText: 'رقم الصفحة (1 - 604)', border: OutlineInputBorder()),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          ElevatedButton(
+                            onPressed: () {
+                              final p = int.tryParse(pageCtrl.text) ?? _currentPage;
+                              Navigator.pop(ctx);
+                              _jumpToPage(p);
+                            },
+                            child: const Text('انتقال'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                    
