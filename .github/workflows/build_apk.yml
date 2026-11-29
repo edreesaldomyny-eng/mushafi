@@ -1,107 +1,48 @@
-name: Build Complete Mushafi App
+name: Build Mushafi App
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  build_complete_app:
+  build_mushafi:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
-      - name: Configure Android Permissions & minSdk 26
+      - name: Setup & Build Mushafi APK
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 26/g' android/app/build.gradle.kts
           elif [ -f "android/app/build.gradle" ]; then
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 26/g' android/app/build.gradle
           fi
-          cat << 'EOF' > android/app/src/main/AndroidManifest.xml
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.WAKE_LOCK"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <application
-                  android:label="مصحفي"
-                  android:name="${applicationName}"
-                  android:icon="@mipmap/ic_launcher">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:launchMode="singleTop"
-                      android:taskAffinity=""
-                      android:theme="@style/LaunchTheme"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-                      android:hardwareAccelerated="true"
-                      android:windowSoftInputMode="adjustResize">
-                      <meta-data
-                        android:name="io.flutter.embedding.android.NormalTheme"
-                        android:resource="@style/NormalTheme"
-                        />
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-                  <meta-data
-                      android:name="flutterEmbedding"
-                      android:value="2" />
-              </application>
-              <queries>
-                  <intent>
-                      <action android:name="android.intent.action.PROCESS_TEXT"/>
-                      <data android:mimeType="text/plain"/>
-                  </intent>
-              </queries>
-          </manifest>
-          EOF
-
-      - name: Setup Dependencies & Uthmani Font
-        run: |
-          mkdir -p assets/mushaf/fonts lib/models lib/providers lib/screens
+          mkdir -p assets/mushaf/fonts
           curl -fL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o assets/mushaf/fonts/AmiriQuran.ttf || true
           cat << 'EOF' > pubspec.yaml
           name: mushafi
-          description: "تطبيق مصحفي - القرآن الكريم وفق مصحف المدينة النبوية"
+          description: "تطبيق مصحفي"
           publish_to: 'none'
           version: 1.0.0+1
-
           environment:
             sdk: '>=3.2.0 <4.0.0'
-
           dependencies:
             flutter:
               sdk: flutter
             flutter_localizations:
               sdk: flutter
-            flutter_riverpod: ^2.6.1
             xml: ^6.5.0
             shared_preferences: ^2.3.3
             just_audio: ^0.9.42
             path_provider: ^2.1.5
             dio: ^5.7.0
             share_plus: ^10.1.3
-
-          dev_dependencies:
-            flutter_test:
-              sdk: flutter
-            flutter_lints: ^4.0.0
-
           flutter:
             uses-material-design: true
             fonts:
@@ -114,345 +55,79 @@ jobs:
               - assets/mushaf/fonts/
           EOF
           flutter pub get
-
-      - name: Create Models & Providers
+      - name: Generate App & Build APK
         run: |
-          cat << 'EOF' > lib/models/quran_models.dart
-          class Ayah {
-            final int surahIndex;
-            final String surahName;
-            final int index;
-            final String text;
-            final String? bismillah;
-            Ayah({required this.surahIndex, required this.surahName, required this.index, required this.text, this.bismillah});
-          }
-
-          class Surah {
-            final int index;
-            final String name;
-            final List<Ayah> ayahs;
-            Surah({required this.index, required this.name, required this.ayahs});
-          }
-
-          class BookmarkItem {
-            final int page;
-            final String surahName;
-            final int ayahNumber;
-            final String note;
-            final String date;
-            BookmarkItem({required this.page, required this.surahName, required this.ayahNumber, required this.note, required this.date});
-
-            Map<String, dynamic> toJson() => {'page': page, 'surahName': surahName, 'ayahNumber': ayahNumber, 'note': note, 'date': date};
-            factory BookmarkItem.fromJson(Map<String, dynamic> j) => BookmarkItem(
-              page: j['page'] ?? 1,
-              surahName: j['surahName'] ?? '',
-              ayahNumber: j['ayahNumber'] ?? 1,
-              note: j['note'] ?? '',
-              date: j['date'] ?? '',
-            );
-          }
-
-          class Reciter {
-            final String id;
-            final String name;
-            final String baseUrl;
-            const Reciter({required this.id, required this.name, required this.baseUrl});
-          }
-
-          const List<Reciter> kReciters = [
-            Reciter(id: 'afs', name: 'مشاري راشد العفاسي', baseUrl: 'https://server8.mp3quran.net/afs/'),
-            Reciter(id: 'minsh', name: 'محمد صديق المنشاوي (مرتل)', baseUrl: 'https://server10.mp3quran.net/minsh/'),
-            Reciter(id: 'husary', name: 'محمود خليل الحصري', baseUrl: 'https://server13.mp3quran.net/husr/'),
-            Reciter(id: 'basit', name: 'عبدالباسط عبدالصمد (مرتل)', baseUrl: 'https://server7.mp3quran.net/basit/'),
-            Reciter(id: 'sudais', name: 'عبدالرحمن السديس', baseUrl: 'https://server11.mp3quran.net/sds/'),
-            Reciter(id: 'maher', name: 'ماهر المعيقلي', baseUrl: 'https://server12.mp3quran.net/maher/'),
-          ];
-          EOF
-
-          cat << 'EOF' > lib/providers/app_providers.dart
-          import 'dart:convert';
-          import 'dart:io';
-          import 'package:flutter/material.dart';
-          import 'package:flutter/services.dart';
-          import 'package:flutter_riverpod/flutter_riverpod.dart';
-          import 'package:shared_preferences/shared_preferences.dart';
-          import 'package:xml/xml.dart';
-          import 'package:just_audio/just_audio.dart';
-          import 'package:path_provider/path_provider.dart';
-          import 'package:dio/dio.dart';
-          import '../models/quran_models.dart';
-
-          final quranDataProvider = FutureProvider<List<Surah>>((ref) async {
-            final xmlStr = await rootBundle.loadString('assets/quran/quran-uthmani.xml');
-            final doc = XmlDocument.parse(xmlStr);
-            final surahs = <Surah>[];
-            for (final sNode in doc.findAllElements('sura')) {
-              final sIdx = int.parse(sNode.getAttribute('index')!);
-              final sName = sNode.getAttribute('name')!;
-              final ayahs = <Ayah>[];
-              for (final aNode in sNode.findAllElements('aya')) {
-                ayahs.add(Ayah(
-                  surahIndex: sIdx,
-                  surahName: sName,
-                  index: int.parse(aNode.getAttribute('index')!),
-                  text: aNode.getAttribute('text')!,
-                  bismillah: aNode.getAttribute('bismillah'),
-                ));
-              }
-              surahs.add(Surah(index: sIdx, name: sName, ayahs: ayahs));
+          python3 -c '
+          import base64
+          code = """import "dart:convert";import "dart:io";import "package:flutter/material.dart";import "package:flutter/services.dart";import "package:flutter_localizations/flutter_localizations.dart";import "package:shared_preferences/shared_preferences.dart";import "package:xml/xml.dart";import "package:just_audio/just_audio.dart";import "package:path_provider/path_provider.dart";import "package:dio/dio.dart";import "package:share_plus/share_plus.dart";
+          const kPages=[1,2,50,77,106,128,151,177,187,208,221,235,249,255,262,267,282,293,305,312,322,332,342,350,359,367,377,385,396,404,411,415,418,428,434,440,446,453,458,467,477,483,489,496,499,502,507,511,515,518,520,523,526,528,531,534,537,542,545,549,551,553,554,556,558,560,562,564,566,568,570,572,574,575,577,578,580,582,583,585,586,587,587,589,590,591,591,592,593,594,595,595,596,596,597,597,598,598,599,599,600,600,601,601,601,602,602,602,603,603,603,604,604,604];
+          const kRec=[{"id":"afs","n":"مشاري العفاسي","u":"https://server8.mp3quran.net/afs/"},{"id":"minsh","n":"محمد صديق المنشاوي","u":"https://server10.mp3quran.net/minsh/"},{"id":"husr","n":"محمود خليل الحصري","u":"https://server13.mp3quran.net/husr/"},{"id":"basit","n":"عبدالباسط عبدالصمد","u":"https://server7.mp3quran.net/basit/"},{"id":"sds","n":"عبدالرحمن السديس","u":"https://server11.mp3quran.net/sds/"},{"id":"maher","n":"ماهر المعيقلي","u":"https://server12.mp3quran.net/maher/"}];
+          void main()=>runApp(const App());
+          class App extends StatefulWidget{const App({super.key});@override State<App> createState()=>_AppState();}
+          class _AppState extends State<App>{
+            bool d=false;
+            @override void initState(){super.initState();SharedPreferences.getInstance().then((p)=>setState(()=>d=p.getBool("d")??false));}
+            @override Widget build(BuildContext c){
+              const g=Color(0xFF0D4F3C),au=Color(0xFFC9A227);
+              return MaterialApp(title:"مصحفي",debugShowCheckedModeBanner:false,locale:const Locale("ar","SA"),supportedLocales:const[Locale("ar","SA")],localizationsDelegates:const[GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],themeMode:d?ThemeMode.dark:ThemeMode.light,theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:g,primary:g,secondary:au),appBarTheme:const AppBarTheme(backgroundColor:g,foregroundColor:Colors.white,centerTitle:true)),darkTheme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:g,primary:g,secondary:au,brightness:Brightness.dark),appBarTheme:const AppBarTheme(backgroundColor:Color(0xFF0A3A2C),foregroundColor:Colors.white,centerTitle:true)),home:Home(d:d,onD:(v)async{final p=await SharedPreferences.getInstance();await p.setBool("d",v);setState(()=>d=v);}));
             }
-            return surahs;
-          });
-
-          final pageLayoutProvider = FutureProvider.family, int>((ref, pageNum) async {
-            final padded = pageNum.toString().padLeft(3, '0');
-            final jsonStr = await rootBundle.loadString('assets/mushaf/pages/page-$padded.json');
-            return json.decode(jsonStr) as Map<String, dynamic>;
-          });
-
-          class SettingsState {
-            final bool isDark;
-            final double fontScale;
-            final int lastPage;
-            final String lastSurah;
-            final List<BookmarkItem> bookmarks;
-            SettingsState({required this.isDark, required this.fontScale, required this.lastPage, required this.lastSurah, required this.bookmarks});
-
-            SettingsState copyWith({bool? isDark, double? fontScale, int? lastPage, String? lastSurah, List<BookmarkItem>? bookmarks}) {
-              return SettingsState(
-                isDark: isDark ?? this.isDark,
-                fontScale: fontScale ?? this.fontScale,
-                lastPage: lastPage ?? this.lastPage,
-                lastSurah: lastSurah ?? this.lastSurah,
-                bookmarks: bookmarks ?? this.bookmarks,
+          }
+          class Home extends StatefulWidget{final bool d;final ValueChanged<bool> onD;const Home({super.key,required this.d,required this.onD});@override State<Home> createState()=>_HomeState();}
+          class _HomeState extends State<Home>{
+            int tab=0,lp=1,rec=0,playS=0;double sc=1.0;List> surahs=[],bms=[];final pl=AudioPlayer();
+            @override void initState(){super.initState();_load();}
+            Future<void> _load()async{
+              final x=await rootBundle.loadString("assets/quran/quran-uthmani.xml");
+              final doc=XmlDocument.parse(x);
+              surahs=doc.findAllElements("sura").map((s)=>{"i":int.parse(s.getAttribute("index")!),"n":s.getAttribute("name")!,"c":s.findAllElements("aya").length}).toList();
+              await _pref();
+            }
+            Future<void> _pref()async{final p=await SharedPreferences.getInstance();setState((){lp=p.getInt("lp")??1;sc=p.getDouble("sc")??1.0;bms=(p.getStringList("bms")??[]).map((e)=>json.decode(e) as Map<String,dynamic>).toList();});}
+            @override Widget build(BuildContext c){
+              final views=[
+                ListView(padding:const EdgeInsets.all(16),children:[Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF0D4F3C),Color(0xFF166B52)]),borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFFC9A227),width:1.5)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",style:TextStyle(fontFamily:"UthmaniFont",color:Color(0xFFC9A227),fontSize:18)),const SizedBox(height:8),const Text("مُصحفي — مصحف المدينة النبوية",style:TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),Text("آخر صفحة: $lp",style:const TextStyle(color:Colors.white70)),const SizedBox(height:12),ElevatedButton.icon(style:ElevatedButton.styleFrom(backgroundColor:const Color(0xFFC9A227),foregroundColor:Colors.black),icon:const Icon(Icons.menu_book),label:const Text("متابعة القراءة",style:TextStyle(fontWeight:FontWeight.bold)),onPressed:()async{await Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:lp,surahs:surahs)));_pref();})]))]),
+                surahs.isEmpty?const Center(child:CircularProgressIndicator()):ListView.separated(itemCount:surahs.length,separatorBuilder:(_,__)=>const Divider(height:1),itemBuilder:(_,i){final s=surahs[i],sp=kPages[s["i"]-1];return ListTile(leading:CircleAvatar(backgroundColor:const Color(0xFF0D4F3C),foregroundColor:const Color(0xFFC9A227),child:Text("${s["i"]}")),title:Text("سورة ${s["n"]}",style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text("الآيات: ${s["c"]} • صفحة $sp"),onTap:()async{await Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:sp,surahs:surahs)));_pref();});}),
+                bms.isEmpty?const Center(child:Text("لا توجد علامات مرجعية")):ListView.builder(itemCount:bms.length,itemBuilder:(_,i)=>ListTile(leading:const Icon(Icons.bookmark,color:Color(0xFFC9A227)),title:Text("صفحة ${bms[i]["p"]}"),subtitle:Text("${bms[i]["d"]}"),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>Reader(initP:bms[i]["p"],surahs:surahs))))),
+                Column(children:[Padding(padding:const EdgeInsets.all(12),child:DropdownButtonFormField<int>(value:rec,items:List.generate(kRec.length,(i)=>DropdownMenuItem(value:i,child:Text(kRec[i]["n"]!))),onChanged:(v){if(v!=null){pl.stop();setState((){rec=v;playS=0;});}})),Expanded(child:ListView.builder(itemCount:surahs.length,itemBuilder:(_,i){final s=surahs[i],idx=s["i"] as int;return ListTile(title:Text("سورة ${s["n"]}"),trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(icon:const Icon(Icons.download),onPressed:()async{final r=kRec[rec],dir=await getApplicationDocumentsDirectory(),pad=idx.toString().padLeft(3,"0");await Dio().download("${r["u"]}$pad.mp3","${dir.path}/a_${r["id"]}_$pad.mp3");if(mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text("تم تنزيل سورة ${s["n"]}")));}),IconButton(icon:Icon(playS==idx?Icons.pause_circle:Icons.play_circle,color:const Color(0xFF0D4F3C),size:32),onPressed:()async{if(playS==idx){pl.pause();setState(()=>playS=0);}else{final r=kRec[rec],dir=await getApplicationDocumentsDirectory(),pad=idx.toString().padLeft(3,"0"),f=File("${dir.path}/a_${r["id"]}_$pad.mp3");setState(()=>playS=idx);if(await f.exists()){await pl.setFilePath(f.path);}else{await pl.setUrl("${r["u"]}$pad.mp3");}await pl.play();}})]));}))]),
+                ListView(padding:const EdgeInsets.all(16),children:[SwitchListTile(title:const Text("الوضع الداكن"),value:widget.d,onChanged:widget.onD),ListTile(title:const Text("حجم الخط"),subtitle:Slider(value:sc,min:0.8,max:1.5,onChanged:(v)async{final p=await SharedPreferences.getInstance();await p.setDouble("sc",v);setState(()=>sc=v);})),const Padding(padding:EdgeInsets.all(12),child:Text("النص القرآني: Tanzil Project v1.1 (CC BY 3.0) • مصحف المدينة (604 صفحات).",style:TextStyle(fontSize:12,color:Colors.grey)))])
+              ];
+              return Scaffold(appBar:AppBar(title:const Text("مُصحفي",style:TextStyle(fontWeight:FontWeight.bold))),body:views[tab],bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i){setState(()=>tab=i);_pref();},destinations:const[NavigationDestination(icon:Icon(Icons.home),label:"الرئيسية"),NavigationDestination(icon:Icon(Icons.menu_book),label:"المصحف"),NavigationDestination(icon:Icon(Icons.bookmark),label:"العلامات"),NavigationDestination(icon:Icon(Icons.headphones),label:"التلاوة"),NavigationDestination(icon:Icon(Icons.settings),label:"الإعدادات")]));
+            }
+          }
+          class Reader extends StatefulWidget{final int initP;final List> surahs;const Reader({super.key,required this.initP,required this.surahs});@override State<Reader> createState()=>_ReaderState();}
+          class _ReaderState extends State<Reader>{
+            late PageController ctrl;late int p;double sc=1.0;
+            @override void initState(){super.initState();p=widget.initP.clamp(1,604);ctrl=PageController(initialPage:p-1);SharedPreferences.getInstance().then((pr){if(mounted)setState(()=>sc=pr.getDouble("sc")??1.0);});}
+            @override Widget build(BuildContext c){
+              final juz=((p-1)~/20)+1;
+              return Scaffold(
+                appBar:AppBar(title:Text("صفحة $p • الجزء ${juz.clamp(1,30)}"),actions:[
+                  IconButton(icon:const Icon(Icons.bookmark_add),onPressed:()async{final pr=await SharedPreferences.getInstance(),l=pr.getStringList("bms")??[];l.add(json.encode({"p":p,"d":DateTime.now().toString().substring(0,16)}));await pr.setStringList("bms",l);if(mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text("تم حفظ علامة صفحة $p")));}),
+                  IconButton(icon:const Icon(Icons.explore),onPressed:(){final tc=TextEditingController(text:"$p");showDialog(context:c,builder:(cx)=>AlertDialog(title:const Text("انتقال إلى صفحة (1-604)"),content:TextField(controller:tc,keyboardType:TextInputType.number),actions:[ElevatedButton(onPressed:(){final t=(int.tryParse(tc.text)??p).clamp(1,604);Navigator.pop(cx);ctrl.jumpToPage(t-1);},child:const Text("انتقال"))]));})
+                ]),
+                body:PageView.builder(controller:ctrl,itemCount:604,onPageChanged:(i)async{setState(()=>p=i+1);final pr=await SharedPreferences.getInstance();await pr.setInt("lp",i+1);},itemBuilder:(_,i){
+                  final pn=i+1,pad=pn.toString().padLeft(3,"0");
+                  return FutureBuilder<String>(future:rootBundle.loadString("assets/mushaf/pages/page-$pad.json"),builder:(_,sn){
+                    if(!sn.hasData)return const Center(child:CircularProgressIndicator());
+                    final lines=(json.decode(sn.data!)["lines"] as List?)??[],ws=<Widget>[],buf=StringBuffer();
+                    for(final l in lines){
+                      final t=l["line_type"]??"ayah";
+                      if(t=="surah_name"){final sName=widget.surahs.firstWhere((e)=>e["i"]==(l["surah_number"]??1),orElse:()=>{"n":""})["n"];ws.add(Container(margin:const EdgeInsets.symmetric(vertical:4),padding:const EdgeInsets.all(6),decoration:BoxDecoration(color:const Color(0xFF0D4F3C).withOpacity(0.12),border:Border.all(color:const Color(0xFFC9A227)),borderRadius:BorderRadius.circular(8)),child:Text("سُورَةُ $sName",textAlign:TextAlign.center,style:const TextStyle(fontFamily:"UthmaniFont",fontSize:18,fontWeight:FontWeight.bold,color:Color(0xFF0D4F3C)))));}
+                      else if(t=="basmallah"){ws.add(const Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",textAlign:TextAlign.center,style:TextStyle(fontFamily:"UthmaniFont",fontSize:18)));}
+                      else{final lt=((l["words"] as List?)??[]).map((w)=>w["text"]??"").join(" ").trim();if(lt.isNotEmpty){buf.writeln(lt);ws.add(FittedBox(fit:BoxFit.scaleDown,child:Text(lt,textAlign:TextAlign.center,style:TextStyle(fontFamily:"UthmaniFont",fontSize:21*sc,height:1.65))));}}
+                    }
+                    return Container(margin:const EdgeInsets.all(10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(border:Border.all(color:const Color(0xFFC9A227),width:2),borderRadius:BorderRadius.circular(14)),child:Column(children:[Expanded(child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:ws))),const Divider(color:Color(0xFFC9A227)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[IconButton(icon:const Icon(Icons.copy),onPressed:(){Clipboard.setData(ClipboardData(text:buf.toString()));ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content:Text("تم النسخ")));}),Text("﴿ $pn ﴾",style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),IconButton(icon:const Icon(Icons.share),onPressed:()=>Share.share(buf.toString()))])]));
+                  });
+                })
               );
             }
-          }
+          }"""
+          open("lib/main.dart", "w", encoding="utf-8").write(code)
+          '
+          flutter build apk --release
 
-          class SettingsNotifier extends StateNotifier<SettingsState> {
-            SettingsNotifier() : super(SettingsState(isDark: false, fontScale: 1.0, lastPage: 1, lastSurah: 'الفاتحة', bookmarks: [])) {
-              _load();
-            }
-
-            Future<void> _load() async {
-              final prefs = await SharedPreferences.getInstance();
-              final bList = prefs.getStringList('bookmarks') ?? [];
-              final parsed = bList.map((e) => BookmarkItem.fromJson(json.decode(e))).toList();
-              state = state.copyWith(
-                isDark: prefs.getBool('isDark') ?? false,
-                fontScale: prefs.getDouble('fontScale') ?? 1.0,
-                lastPage: prefs.getInt('lastPage') ?? 1,
-                lastSurah: prefs.getString('lastSurah') ?? 'الفاتحة',
-                bookmarks: parsed,
-              );
-            }
-
-            Future<void> toggleTheme(bool val) async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setBool('isDark', val);
-              state = state.copyWith(isDark: val);
-            }
-
-            Future<void> setFontScale(double val) async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setDouble('fontScale', val);
-              state = state.copyWith(fontScale: val);
-            }
-
-            Future<void> saveLastPosition(int page, String surah) async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setInt('lastPage', page);
-              await prefs.setString('lastSurah', surah);
-              state = state.copyWith(lastPage: page, lastSurah: surah);
-            }
-
-            Future<void> addBookmark(BookmarkItem item) async {
-              final prefs = await SharedPreferences.getInstance();
-              final updated = [...state.bookmarks, item];
-              await prefs.setStringList('bookmarks', updated.map((e) => json.encode(e.toJson())).toList());
-              state = state.copyWith(bookmarks: updated);
-            }
-
-            Future<void> removeBookmark(int idx) async {
-              final prefs = await SharedPreferences.getInstance();
-              final updated = [...state.bookmarks]..removeAt(idx);
-              await prefs.setStringList('bookmarks', updated.map((e) => json.encode(e.toJson())).toList());
-              state = state.copyWith(bookmarks: updated);
-            }
-
-            String exportBackupJson() {
-              return json.encode({
-                'lastPage': state.lastPage,
-                'lastSurah': state.lastSurah,
-                'fontScale': state.fontScale,
-                'bookmarks': state.bookmarks.map((e) => e.toJson()).toList(),
-              });
-            }
-
-            Future<bool> importBackupJson(String raw) async {
-              try {
-                final data = json.decode(raw);
-                final prefs = await SharedPreferences.getInstance();
-                final page = data['lastPage'] ?? 1;
-                final surah = data['lastSurah'] ?? 'الفاتحة';
-                final scale = (data['fontScale'] ?? 1.0).toDouble();
-                final bRaw = (data['bookmarks'] as List?) ?? [];
-                final parsed = bRaw.map((e) => BookmarkItem.fromJson(e)).toList();
-                await prefs.setInt('lastPage', page);
-                await prefs.setString('lastSurah', surah);
-                await prefs.setDouble('fontScale', scale);
-                await prefs.setStringList('bookmarks', parsed.map((e) => json.encode(e.toJson())).toList());
-                state = state.copyWith(lastPage: page, lastSurah: surah, fontScale: scale, bookmarks: parsed);
-                return true;
-              } catch (_) {
-                return false;
-              }
-            }
-          }
-
-          final settingsProvider = StateNotifierProvider<SettingsNotifier, SettingsState>((ref) => SettingsNotifier());
-
-          class AudioNotifier extends StateNotifier> {
-            final AudioPlayer player = AudioPlayer();
-            AudioNotifier() : super({'reciter': kReciters[0], 'playingSurah': 0, 'isPlaying': false, 'downloading': <String>{}}) {
-              player.playerStateStream.listen((st) {
-                state = {...state, 'isPlaying': st.playing};
-              });
-            }
-
-            void selectReciter(Reciter r) {
-              player.stop();
-              state = {...state, 'reciter': r, 'playingSurah': 0, 'isPlaying': false};
-            }
-
-            Future<File> _localFile(String reciterId, int surahIdx) async {
-              final dir = await getApplicationDocumentsDirectory();
-              final folder = Directory('${dir.path}/audio/$reciterId');
-              if (!await folder.exists()) await folder.create(recursive: true);
-              final padded = surahIdx.toString().padLeft(3, '0');
-              return File('${folder.path}/$padded.mp3');
-            }
-
-            Future<void> playSurah(int surahIdx) async {
-              final Reciter r = state['reciter'];
-              final file = await _localFile(r.id, surahIdx);
-              state = {...state, 'playingSurah': surahIdx};
-              if (await file.exists()) {
-                await player.setFilePath(file.path);
-              } else {
-                final padded = surahIdx.toString().padLeft(3, '0');
-                await player.setUrl('${r.baseUrl}$padded.mp3');
-              }
-              await player.play();
-            }
-
-            Future<void> downloadSurah(int surahIdx) async {
-              final Reciter r = state['reciter'];
-              final key = '${r.id}_$surahIdx';
-              final dl = Set<String>.from(state['downloading']);
-              dl.add(key);
-              state = {...state, 'downloading': dl};
-              try {
-                final file = await _localFile(r.id, surahIdx);
-                final padded = surahIdx.toString().padLeft(3, '0');
-                await Dio().download('${r.baseUrl}$padded.mp3', file.path);
-              } finally {
-                final dl2 = Set<String>.from(state['downloading']);
-                dl2.remove(key);
-                state = {...state, 'downloading': dl2};
-              }
-            }
-          }
-
-          final audioProvider = StateNotifierProvider<AudioNotifier, Map<String, dynamic>>((ref) => AudioNotifier());
-          EOF
-
-      - name: Create Reader Screen
-        run: |
-          cat << 'EOF' > lib/screens/mushaf_reader_screen.dart
-          import 'package:flutter/material.dart';
-          import 'package:flutter/services.dart';
-          import 'package:flutter_riverpod/flutter_riverpod.dart';
-          import 'package:share_plus/share_plus.dart';
-          import '../models/quran_models.dart';
-          import '../providers/app_providers.dart';
-
-          const List<int> kJuzStartPages = [
-            1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
-            201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
-            402, 422, 442, 462, 482, 502, 522, 542, 562, 582
-          ];
-
-          class MushafReaderScreen extends ConsumerStatefulWidget {
-            final int initialPage;
-            const MushafReaderScreen({super.key, required this.initialPage});
-
-            @override
-            ConsumerState<MushafReaderScreen> createState() => _MushafReaderScreenState();
-          }
-
-          class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
-            late PageController _pageController;
-            late int _currentPage;
-
-            @override
-            void initState() {
-              super.initState();
-              _currentPage = widget.initialPage.clamp(1, 604);
-              _pageController = PageController(initialPage: _currentPage - 1);
-            }
-
-            void _jumpToPage(int p) {
-              final target = p.clamp(1, 604);
-              _pageController.jumpToPage(target - 1);
-              setState(() => _currentPage = target);
-            }
-
-            void _showJumpDialog(List<Surah> surahs) {
-              final pageCtrl = TextEditingController(text: _currentPage.toString());
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-                builder: (ctx) => Padding(
-                  padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 20, right: 20, top: 20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('الانتقال السريع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: pageCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(labelText: 'رقم الصفحة (1 - 604)', border: OutlineInputBorder()),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          ElevatedButton(
-                            onPressed: () {
-                              final p = int.tryParse(pageCtrl.text) ?? _currentPage;
-                              Navigator.pop(ctx);
-                              _jumpToPage(p);
-                            },
-                            child: const Text('انتقال'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      const Text('الانتقال بالجزء (1 - 30):', style: TextStyle(fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        height: 44,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: 30,
-                          itemBuilder: (_, i) => Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: ActionChip(
-                              label: Text('الجزء ${i + 1}'),
-                              onPressed: () {
-              
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mushafi-complete-v1-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
