@@ -461,6 +461,7 @@ jobs:
             }
           }
           EOF
+          sed -i 's/List>/List/g' lib/main.dart     
           flutter build apk --release
 
       - uses: actions/upload-artifact@v4
