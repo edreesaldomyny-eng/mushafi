@@ -1,4 +1,4 @@
-name: Setup Mushafi Project & Assets
+name: Verify Assets & Fetch QCF2 Fonts
 
 on:
   workflow_dispatch:
@@ -7,48 +7,37 @@ permissions:
   contents: write
 
 jobs:
-  setup:
+  verify_assets:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-
-      - name: Initialize Flutter Project if not exists
+      - name: Verify Local Quran XML
         run: |
-          if [ ! -f "pubspec.yaml" ]; then
-            flutter create --org com.mushafi --project-name mushafi .
-          fi
+          echo "XML File Size: $(wc -c < assets/quran/quran-uthmani.xml) bytes"
+          echo "Surahs count: $(grep -c '<sura ' assets/quran/quran-uthmani.xml)"
+          echo "Ayahs count: $(grep -c '<aya ' assets/quran/quran-uthmani.xml)"
 
-      - name: Fetch Tanzil Quran XML & Madinah Mushaf Data
+      - name: Inspect and Fetch All QCF2 Fonts
         run: |
-          mkdir -p assets/quran assets/mushaf/pages assets/mushaf/fonts
-          
-          # Download Tanzil Uthmani XML
-          curl -L "https://tanzil.net/trans/?transID=quran-uthmani&type=xml" -o assets/quran/quran-uthmani.xml || true
-          
-          # Clone Madinah Mushaf Repo to extract verified JSON pages and QCF2 fonts
           git clone --depth 1 https://github.com/manaf/KFGQPC-Madinah-Mushaf.git temp_mushaf
           
-          if [ -d "temp_mushaf/data/pages" ]; then
-            cp temp_mushaf/data/pages/*.json assets/mushaf/pages/
-          fi
+          echo "=== Directory Structure of temp_mushaf ==="
+          find temp_mushaf -maxdepth 3 -not -path '*/.*'
           
-          find temp_mushaf -name "QCF2*.ttf" -exec cp {} assets/mushaf/fonts/ \;
+          # Copy all font files (ttf, otf, woff, woff2) found anywhere in the repo
+          find temp_mushaf -type f \( -iname "*.ttf" -o -iname "*.otf" -o -iname "*.woff*" \) -exec cp {} assets/mushaf/fonts/ \;
           
           rm -rf temp_mushaf
-          
-          echo "Pages count: $(ls -1 assets/mushaf/pages | wc -l)"
-          echo "Fonts count: $(ls -1 assets/mushaf/fonts | wc -l)"
+          echo "Total Fonts copied: $(ls -1 assets/mushaf/fonts | wc -l)"
+          ls -1 assets/mushaf/fonts | head -n 15
 
-      - name: Commit and Push Generated Project
+      - name: Commit Fonts if Added
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add .
-          git commit -m "Initialize Mushafi Flutter structure and verified Quran assets" || echo "No changes to commit"
+          git add assets/mushaf/fonts
+          git commit -m "Add all QCF2 font files from Madinah Mushaf repository" || echo "No new fonts to commit"
           git push
+          
