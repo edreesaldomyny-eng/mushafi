@@ -1,8 +1,10 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../data/quran_repository.dart';
 import '../domain/quran_entities.dart';
 
@@ -30,156 +32,649 @@ class MushafReaderPage extends StatefulWidget {
 
 class _MushafReaderPageState extends State<MushafReaderPage> {
   late PageController _pageController;
+
   late int _currentPage;
+
   double _fontScale = 1.0;
+
+  static final Map<String, Future<void>> _fontCache = {};
+
+  int _lastSavedPage = -1;
 
   @override
   void initState() {
     super.initState();
+
     _currentPage = widget.initialPage.clamp(1, 604);
-    _pageController = PageController(initialPage: _currentPage - 1);
-    SharedPreferences.getInstance().then((p) {
-      if (mounted) setState(() => _fontScale = p.getDouble('fontScale') ?? 1.0);
+
+    _pageController = PageController(
+      initialPage: _currentPage - 1,
+    );
+
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    if (!mounted) return;
+
+    setState(() {
+      _fontScale = prefs.getDouble('fontScale') ?? 1.0;
     });
   }
 
-  Future<void> _saveLastPosition(int page, String surahName) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setInt('lastPage', page);
-    if (surahName.isNotEmpty) await p.setString('lastSurah', surahName);
-  }
+  Future<void> _saveLastPosition(
+    int page,
+    String surahName,
+  ) async {
+    if (_lastSavedPage == page) return;
 
-  Future<void> _addBookmark(String surahName, int ayahNum) async {
-    final p = await SharedPreferences.getInstance();
-    final list = p.getStringList('bookmarks') ?? [];
-    list.add(json.encode({
-      'page': _currentPage,
-      'surah': surahName,
-      'ayah': ayahNum,
-      'note': 'صفحة $_currentPage',
-      'date': DateTime.now().toString().substring(0, 16),
-    }));
-    await p.setStringList('bookmarks', list);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم حفظ علامة مرجعية: سورة $surahName • صفحة $_currentPage')),
-      );
+    _lastSavedPage = page;
+
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setInt('lastPage', page);
+
+    if (surahName.isNotEmpty) {
+      await prefs.setString('lastSurah', surahName);
     }
   }
 
-  void _openNavigationSheet() {
-    final pageCtrl = TextEditingController(text: '$_currentPage');
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + 20, left: 18, right: 18, top: 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('الانتقال السريع في مصحف المدينة', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: pageCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'رقم الصفحة (1 - 604)', border: OutlineInputBorder()),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                ElevatedButton(
-                  onPressed: () {
-                    final target = (int.tryParse(pageCtrl.text) ?? _currentPage).clamp(1, 604);
-                    Navigator.pop(ctx);
-                    _pageController.jumpToPage(target - 1);
-                  },
-                  child: const Text('انتقال'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            const Text('الجزء (1 - 30):', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 40,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: 30,
-                itemBuilder: (_, i) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: ActionChip(
-                    label: Text('الجزء ${i + 1}'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _pageController.jumpToPage(kJuzPages[i] - 1);
-                    },
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text('الحزب (1 - 60):', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 40,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: 60,
-                itemBuilder: (_, i) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: ActionChip(
-                    label: Text('الحزب ${i + 1}'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _pageController.jumpToPage(((i * 604) ~/ 60).clamp(0, 603));
-                    },
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text('الربع (1 - 240):', style: TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 40,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: 240,
-                itemBuilder: (_, i) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: ActionChip(
-                    label: Text('الربع ${i + 1}'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _pageController.jumpToPage(((i * 604) ~/ 240).clamp(0, 603));
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ],
+  Future<void> _addBookmark(
+    String surahName,
+    int ayahNum,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final list = prefs.getStringList('bookmarks') ?? [];
+
+    list.add(
+      json.encode({
+        'page': _currentPage,
+        'surah': surahName,
+        'ayah': ayahNum,
+        'note': 'صفحة $_currentPage',
+        'date': DateTime.now().toString().substring(0, 16),
+      }),
+    );
+
+    await prefs.setStringList('bookmarks', list);
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'تم حفظ علامة مرجعية: سورة $surahName • صفحة $_currentPage',
         ),
       ),
     );
   }
 
-  String _toArabicNum(int n) {
-    const d = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-    return n.toString().split('').map((c) => d[int.parse(c)]).join();
+  String _pageFontFamily(int page) {
+    final number = page.toString().padLeft(3, '0');
+    return 'QCFPage$number';
+  }
+
+  Future<void> _loadPageFont(int page) {
+    final number = page.toString().padLeft(3, '0');
+
+    final family = _pageFontFamily(page);
+
+    return _fontCache.putIfAbsent(
+      family,
+      () async {
+        final loader = FontLoader(family);
+
+        loader.addFont(
+          rootBundle.load(
+            'assets/mushaf/fonts/QCF2$number.ttf',
+          ),
+        );
+
+        await loader.load();
+      },
+    );
+  }
+
+  static Future<void>? _specialFontFuture;
+
+  Future<void> _loadSpecialFont() {
+    return _specialFontFuture ??= () async {
+      final loader = FontLoader('QCF2Special');
+
+      loader.addFont(
+        rootBundle.load(
+          'assets/mushaf/fonts/QCF2BSML.ttf',
+        ),
+      );
+
+      await loader.load();
+    }();
+  }
+
+  String _toArabicNum(int number) {
+    const digits = [
+      '٠', '١', '٢', '٣', '٤',
+      '٥', '٦', '٧', '٨', '٩'
+    ];
+
+    return number
+        .toString()
+        .split('')
+        .map((c) => digits[int.parse(c)])
+        .join();
+  }
+
+  void _openNavigationSheet() {
+    final pageController = TextEditingController(
+      text: '$_currentPage',
+    );
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(20),
+        ),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            left: 18,
+            right: 18,
+            top: 18,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'الانتقال السريع في مصحف المدينة',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: pageController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'رقم الصفحة (1 - 604)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(width: 10),
+
+                  ElevatedButton(
+                    onPressed: () {
+                      final target = (
+                        int.tryParse(pageController.text) ??
+                        _currentPage
+                      ).clamp(1, 604);
+
+                      Navigator.pop(ctx);
+
+                      _pageController.jumpToPage(target - 1);
+                    },
+                    child: const Text('انتقال'),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 14),
+
+              const Text(
+                'الجزء (1 - 30)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+
+              SizedBox(
+                height: 45,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: 30,
+                  itemBuilder: (_, i) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ActionChip(
+                        label: Text('الجزء ${i + 1}'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+
+                          _pageController.jumpToPage(
+                            kJuzPages[i] - 1,
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              const Text(
+                'الحزب (1 - 60)',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+
+              SizedBox(
+                height: 45,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: 60,
+                  itemBuilder: (_, i) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ActionChip(
+                        label: Text('الحزب ${i + 1}'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+
+                          _pageController.jumpToPage(
+                            ((i * 604) ~/ 60).clamp(0, 603),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  SurahEntity? _findSurah(int number) {
+    for (final surah in widget.surahs) {
+      if (surah.number == number) {
+        return surah;
+      }
+    }
+
+    return null;
+  }
+
+  Widget _buildQuranLine(
+    Map line,
+    int pageNumber,
+    bool isDark,
+  ) {
+    final type = line['type']?.toString() ?? 'blank';
+
+    if (type == 'blank') {
+      return const SizedBox.expand();
+    }
+
+    if (type == 'surah_name') {
+      final decor = line['decor'] as Map? ?? {};
+
+      final surahNumber = decor['surah'] as int? ?? 1;
+
+      final surah = _findSurah(surahNumber);
+
+      return Center(
+        child: Container(
+          width: double.infinity,
+          margin: const EdgeInsets.symmetric(
+            vertical: 2,
+            horizontal: 5,
+          ),
+          padding: const EdgeInsets.symmetric(
+            vertical: 3,
+            horizontal: 8,
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0D4F3C).withOpacity(0.10),
+            border: Border.all(
+              color: const Color(0xFFC9A227),
+              width: 1,
+            ),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'سُورَةُ ${surah?.name ?? ''}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Amiri',
+                fontWeight: FontWeight.bold,
+                fontSize: 19,
+                color: isDark
+                    ? const Color(0xFFC9A227)
+                    : const Color(0xFF0D4F3C),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (type == 'basmallah') {
+      final decor = line['decor'] as Map? ?? {};
+
+      final glyph = decor['glyph']?.toString() ?? '﷽';
+
+      return Center(
+        child: Text(
+          glyph,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontFamily: 'QCF2Special',
+            fontSize: 24,
+          ),
+        ),
+      );
+    }
+
+    if (type == 'text') {
+      final words = (line['words'] as List?) ?? [];
+
+      final qpcWords = <String>[];
+
+      for (final word in words) {
+        if (word is! Map) continue;
+
+        final glyph = word['qpcV2']?.toString() ?? '';
+
+        if (glyph.isNotEmpty) {
+          qpcWords.add(glyph);
+        }
+      }
+
+      if (qpcWords.isEmpty) {
+        return const SizedBox.expand();
+      }
+
+      final text = qpcWords.join(' ');
+
+      final centered = line['centered'] == true;
+
+      return Center(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+            textAlign: centered
+                ? TextAlign.center
+                : TextAlign.start,
+            style: TextStyle(
+              fontFamily: _pageFontFamily(pageNumber),
+              fontSize: 22 * _fontScale,
+              height: 1.0,
+              color: isDark
+                  ? const Color(0xFFF5EEDB)
+                  : const Color(0xFF201D18),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.expand();
+  }
+
+  Widget _buildPage(
+    int pageNumber,
+    Map data,
+    bool isDark,
+  ) {
+    final layout = data['layout'] as Map;
+
+    final ayahMap = data['ayahMap'] as Map;
+
+    final lines = (layout['lines'] as List?) ?? [];
+
+    String activeSurah = '';
+
+    final pageAyahs = <AyahEntity>[];
+
+    for (final line in lines) {
+      if (line is! Map) continue;
+
+      final type = line['type']?.toString();
+
+      if (type == 'surah_name') {
+        final decor = line['decor'] as Map? ?? {};
+
+        final number = decor['surah'] as int? ?? 1;
+
+        activeSurah = _findSurah(number)?.name ?? activeSurah;
+      }
+
+      if (type != 'text') continue;
+
+      final words = (line['words'] as List?) ?? [];
+
+      for (final word in words) {
+        if (word is! Map) continue;
+
+        final location = word['location']?.toString() ?? '';
+
+        final parts = location.split(':');
+
+        if (parts.length < 2) continue;
+
+        final key = '${parts[0]}:${parts[1]}';
+
+        final ayah = ayahMap[key];
+
+        if (ayah is AyahEntity) {
+          if (activeSurah.isEmpty) {
+            activeSurah = ayah.surahName;
+          }
+
+          final alreadyAdded = pageAyahs.any(
+            (a) =>
+                a.surahNumber == ayah.surahNumber &&
+                a.ayahNumber == ayah.ayahNumber,
+          );
+
+          if (!alreadyAdded) {
+            pageAyahs.add(ayah);
+          }
+        }
+      }
+    }
+
+    if (activeSurah.isNotEmpty) {
+      _saveLastPosition(pageNumber, activeSurah);
+    }
+
+    final displayLines = List<Widget>.generate(
+      15,
+      (index) {
+        final line = index < lines.length
+            ? lines[index] as Map
+            : <String, dynamic>{'type': 'blank'};
+
+        return Expanded(
+          child: SizedBox(
+            width: double.infinity,
+            child: _buildQuranLine(
+              line,
+              pageNumber,
+              isDark,
+            ),
+          ),
+        );
+      },
+    );
+
+    return Container(
+      margin: const EdgeInsets.all(9),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 7,
+        vertical: 6,
+      ),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF16221E)
+            : const Color(0xFFFFFDF7),
+        border: Border.all(
+          color: const Color(0xFFC9A227),
+          width: 2,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Text(
+                  activeSurah,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Amiri',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: Color(0xFFC9A227),
+                  ),
+                ),
+              ),
+
+              const Text(
+                'مصحف المدينة',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                ),
+              ),
+            ],
+          ),
+
+          const Divider(
+            color: Color(0xFFC9A227),
+            thickness: 0.8,
+          ),
+
+          Expanded(
+            child: Column(
+              children: displayLines,
+            ),
+          ),
+
+          const Divider(
+            color: Color(0xFFC9A227),
+            thickness: 0.8,
+          ),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.bookmark_add_outlined),
+                tooltip: 'إضافة علامة مرجعية',
+                onPressed: () {
+                  _addBookmark(
+                    activeSurah,
+                    pageAyahs.isNotEmpty
+                        ? pageAyahs.first.ayahNumber
+                        : 1,
+                  );
+                },
+              ),
+
+              Text(
+                '﴿ ${_toArabicNum(pageNumber)} ﴾',
+                style: const TextStyle(
+                  fontFamily: 'Amiri',
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+
+              IconButton(
+                icon: const Icon(Icons.share_outlined),
+                tooltip: 'نسخ أو مشاركة آيات الصفحة',
+                onPressed: () {
+                  final textToShare = pageAyahs
+                      .map(
+                        (a) =>
+                            '${a.text} (${a.surahName}: ${a.ayahNumber})',
+                      )
+                      .join('\n');
+
+                  showModalBottomSheet(
+                    context: context,
+                    builder: (ctx) {
+                      return SafeArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const Icon(Icons.copy),
+                              title: const Text('نسخ آيات الصفحة'),
+                              onTap: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: textToShare),
+                                );
+
+                                Navigator.pop(ctx);
+
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('تم نسخ الآيات'),
+                                  ),
+                                );
+                              },
+                            ),
+
+                            ListTile(
+                              leading: const Icon(Icons.share),
+                              title: const Text('مشاركة الآيات'),
+                              onTap: () {
+                                Navigator.pop(ctx);
+
+                                Share.share(textToShare);
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark;
+
     final juz = ((_currentPage - 1) ~/ 20) + 1;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('صفحة $_currentPage  •  الجزء ${juz.clamp(1, 30)}'),
+        title: Text(
+          'صفحة $_currentPage • الجزء ${juz.clamp(1, 30)}',
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.explore_outlined),
@@ -188,198 +683,63 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
           ),
         ],
       ),
+
       body: PageView.builder(
         controller: _pageController,
         itemCount: 604,
-        onPageChanged: (idx) {
-          setState(() => _currentPage = idx + 1);
+
+        onPageChanged: (index) {
+          setState(() {
+            _currentPage = index + 1;
+          });
         },
-        itemBuilder: (ctx, index) {
-          final pageNum = index + 1;
+
+        itemBuilder: (context, index) {
+          final pageNumber = index + 1;
+
           return FutureBuilder(
-            future: widget.repository.loadPageData(pageNum),
-            builder: (ctx, snap) {
-              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-              final layout = snap.data!['layout'] as Map;
-              final ayahMap = snap.data!['ayahMap'] as Map;
-              final lines = (layout['lines'] as List?) ?? [];
+            future: Future.wait([
+              widget.repository.loadPageData(pageNumber),
+              _loadPageFont(pageNumber),
+              _loadSpecialFont(),
+            ]),
 
-              final lineWidgets = <Widget>[];
-              final pageAyahs = <AyahEntity>[];
-              String activeSurah = '';
-
-              for (final line in lines) {
-                final type = line['line_type'] ?? 'ayah';
-                if (type == 'surah_name') {
-                  final sn = line['surah_number'] ?? 1;
-                  final sObj = widget.surahs.firstWhere((s) => s.number == sn, orElse: () => widget.surahs[0]);
-                  if (activeSurah.isEmpty) activeSurah = sObj.name;
-                  lineWidgets.add(
-                    Container(
-                      margin: const EdgeInsets.symmetric(vertical: 3),
-                      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0D4F3C).withOpacity(0.12),
-                        border: Border.all(color: const Color(0xFFC9A227), width: 1.5),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'سُورَةُ ${sObj.name}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: 'Amiri',
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? const Color(0xFFC9A227) : const Color(0xFF0D4F3C),
-                        ),
-                      ),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      'تعذر تحميل الصفحة $pageNumber\n\n${snapshot.error}',
+                      textAlign: TextAlign.center,
                     ),
-                  );
-                } else if (type == 'basmallah') {
-                  lineWidgets.add(
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 2),
-                      child: Text(
-                        'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontFamily: 'UthmaniFont', fontSize: 18),
-                      ),
-                    ),
-                  );
-                } else {
-                  final words = (line['words'] as List?) ?? [];
-                  final lineKeys = <String>[];
-                  final rawTokens = <String>[];
-
-                  for (final w in words) {
-                    final txt = (w['text'] ?? '').toString().trim();
-                    if (txt.isNotEmpty) rawTokens.add(txt);
-                    final loc = (w['location'] ?? '').toString().split(':');
-                    if (loc.length >= 2) {
-                      final key = '${loc[0]}:${loc[1]}';
-                      if (!lineKeys.contains(key)) lineKeys.add(key);
-                      final ayahObj = ayahMap[key];
-                      if (ayahObj is AyahEntity) {
-                        if (activeSurah.isEmpty) activeSurah = ayahObj.surahName;
-                        if (!pageAyahs.any((a) => a.surahNumber == ayahObj.surahNumber && a.ayahNumber == ayahObj.ayahNumber)) {
-                          pageAyahs.add(ayahObj);
-                        }
-                      }
-                    }
-                  }
-
-                  final displayLine = rawTokens.isNotEmpty
-                      ? rawTokens.join(' ')
-                      : lineKeys.map((k) {
-                          final a = ayahMap[k];
-                          return a is AyahEntity ? '${a.text} ﴿${_toArabicNum(a.ayahNumber)}﴾' : '';
-                        }).where((s) => s.isNotEmpty).join(' ');
-
-                  if (displayLine.isNotEmpty) {
-                    lineWidgets.add(
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 1.5),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            displayLine,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFamily: 'UthmaniFont',
-                              fontSize: 21 * _fontScale,
-                              height: 1.65,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                }
+                  ),
+                );
               }
 
-              if (activeSurah.isNotEmpty) {
-                _saveLastPosition(pageNum, activeSurah);
+              if (!snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(),
+                );
               }
 
-              return Container(
-                margin: const EdgeInsets.all(10),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF16221E) : const Color(0xFFFFFDF7),
-                  border: Border.all(color: const Color(0xFFC9A227), width: 2),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(activeSurah, style: const TextStyle(fontFamily: 'Amiri', fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFFC9A227))),
-                        const Text('مصحف المدينة • 15 سطراً', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                      ],
-                    ),
-                    const Divider(color: Color(0xFFC9A227), thickness: 0.8),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: lineWidgets,
-                        ),
-                      ),
-                    ),
-                    const Divider(color: Color(0xFFC9A227), thickness: 0.8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.bookmark_add_outlined),
-                          tooltip: 'إضافة علامة مرجعية',
-                          onPressed: () => _addBookmark(activeSurah, pageAyahs.isNotEmpty ? pageAyahs.first.ayahNumber : 1),
-                        ),
-                        Text('﴿ ${_toArabicNum(pageNum)} ﴾', style: const TextStyle(fontFamily: 'Amiri', fontWeight: FontWeight.bold, fontSize: 17)),
-                        IconButton(
-                          icon: const Icon(Icons.share_outlined),
-                          tooltip: 'نسخ أو مشاركة آيات الصفحة',
-                          onPressed: () {
-                            final textToShare = pageAyahs.map((a) => '${a.text} (${a.surahName}: ${a.ayahNumber})').join('\n');
-                            showModalBottomSheet(
-                              context: context,
-                              builder: (c) => SafeArea(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ListTile(
-                                      leading: const Icon(Icons.copy),
-                                      title: const Text('نسخ آيات الصفحة'),
-                                      onTap: () {
-                                        Clipboard.setData(ClipboardData(text: textToShare));
-                                        Navigator.pop(c);
-                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الآيات')));
-                                      },
-                                    ),
-                                    ListTile(
-                                      leading: const Icon(Icons.share),
-                                      title: const Text('مشاركة الآيات'),
-                                      onTap: () {
-                                        Navigator.pop(c);
-                                        Share.share(textToShare);
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+              final data = snapshot.data![0] as Map;
+
+              return _buildPage(
+                pageNumber,
+                data,
+                isDark,
               );
             },
           );
         },
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 }
