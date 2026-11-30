@@ -1,0 +1,113 @@
+name: Publish Mushaf Resources Package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-mushaf:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verify Mushaf Resources
+        shell: bash
+        run: |
+          set -e
+
+          test -d assets/mushaf/pages
+          test -d assets/mushaf/fonts
+
+          for i in $(seq -w 1 604); do
+            test -f "assets/mushaf/pages/page-${i}.json"
+            test -f "assets/mushaf/fonts/QCF2${i}.ttf"
+          done
+
+          test -f assets/mushaf/fonts/QCF2BSML.ttf
+
+          echo "All 604 pages and fonts verified."
+
+      - name: Prepare Download Package
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p package/pages
+          mkdir -p package/fonts
+
+          cp assets/mushaf/pages/page-*.json package/pages/
+          cp assets/mushaf/fonts/QCF2[0-9][0-9][0-9].ttf package/fonts/
+          cp assets/mushaf/fonts/QCF2BSML.ttf package/fonts/
+
+          PAGE_COUNT=$(find package/pages -name 'page-*.json' | wc -l)
+          FONT_COUNT=$(find package/fonts -name 'QCF2[0-9][0-9][0-9].ttf' | wc -l)
+
+          test "$PAGE_COUNT" -eq 604
+          test "$FONT_COUNT" -eq 604
+
+      - name: Generate Integrity Manifest
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          root = Path("package")
+          files = []
+
+          for path in sorted(root.rglob("*")):
+              if path.is_file():
+                  files.append({
+                      "path": str(path.relative_to(root)),
+                      "size": path.stat().st_size,
+                      "sha256": hashlib.sha256(path.read_bytes()).hexdigest()
+                  })
+
+          manifest = {
+              "version": 1,
+              "pages": 604,
+              "page_lines": 15,
+              "fonts": 604,
+              "files": files
+          }
+
+          (root / "manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2),
+              encoding="utf-8"
+          )
+          PY
+
+      - name: Compress Resources
+        run: |
+          cd package
+          zip -q -r -9 ../mushaf-assets-v1.zip .
+          cd ..
+
+          sha256sum mushaf-assets-v1.zip > mushaf-assets-v1.sha256
+
+      - name: Publish Mushaf Resources
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mushaf-assets-v1
+          name: Mushafi - Madinah Mushaf Resources v1
+          target_commitish: main
+          make_latest: false
+          overwrite_files: true
+          files: |
+            mushaf-assets-v1.zip
+            mushaf-assets-v1.sha256
+          body: |
+            Mushafi Quran Resources Package.
+
+            Includes:
+            - 604 Madinah Mushaf page layouts.
+            - 604 QCF2 page fonts.
+            - Special Basmallah font.
+            - SHA256 integrity manifest.
+
+            Hafs an Asim.
+            15 lines per page.
