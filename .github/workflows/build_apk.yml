@@ -351,12 +351,30 @@ jobs:
           }
           EOF
 
-      - name: Analyze, Test & Build Final APK
+           - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart Code
         run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos
-          flutter test
-          flutter build apk --release
+          set +e
+          flutter analyze --no-fatal-infos 2>&1 | tee analyze-report.txt
+          ANALYZE_EXIT=${PIPESTATUS[0]}
+          echo "ANALYZE_EXIT=$ANALYZE_EXIT"
+          exit $ANALYZE_EXIT
+
+      - name: Upload Analysis Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mushafi-analysis-report
+          path: analyze-report.txt
+          if-no-files-found: ignore
+
+      - name: Run Flutter Tests
+        run: flutter test
+
+      - name: Build Release APK
+        run: flutter build apk --release
 
       - name: Commit Complete Source Code
         run: |
