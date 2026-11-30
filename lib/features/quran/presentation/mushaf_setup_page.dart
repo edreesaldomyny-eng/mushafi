@@ -71,7 +71,7 @@ class _MushafSetupPageState extends State<MushafSetupPage> {
           if (!mounted) return;
 
           setState(() {
-            _progress = value.clamp(0.0, 1.0);
+            _progress = value.clamp(0.0, 1.0).toDouble();
           });
         },
       );
@@ -91,9 +91,12 @@ class _MushafSetupPageState extends State<MushafSetupPage> {
       setState(() {
         _downloading = false;
 
-        _error = CancelToken.isCancel(e)
-            ? 'تم إيقاف التنزيل. يمكنك استكماله لاحقًا.'
-            : 'تعذر تثبيت حزمة المصحف. تحقق من الإنترنت وحاول مجددًا.';
+        final isCancelled =
+    e is DioException && e.type == DioExceptionType.cancel;
+
+_error = isCancelled
+    ? 'تم إيقاف التنزيل. يمكنك استكماله لاحقًا.'
+    : 'تعذر تثبيت حزمة المصحف. تحقق من الإنترنت وحاول مجددًا.';
       });
     }
   }
