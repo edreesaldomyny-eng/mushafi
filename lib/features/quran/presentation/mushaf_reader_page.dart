@@ -38,7 +38,7 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
   double _fontScale = 1.0;
 
   static final Map<String, Future<void>> _fontCache = {};
-
+final Map<int, Future<List<dynamic>>> _pageLoadCache = {};
   int _lastSavedPage = -1;
 
   @override
@@ -137,7 +137,20 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
       },
     );
   }
-
+Future<List<dynamic>> _loadPageBundle(int page) {
+  return _pageLoadCache.putIfAbsent(page, () async {
+    try {
+      return await Future.wait<dynamic>([
+        widget.repository.loadPageData(page),
+        _loadPageFont(page),
+        _loadSpecialFont(),
+      ]);
+    } catch (_) {
+      _pageLoadCache.remove(page);
+      rethrow;
+    }
+  });
+}
   static Future<void>? _specialFontFuture;
 
   Future<void> _loadSpecialFont() {
@@ -701,41 +714,58 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
         itemBuilder: (context, index) {
           final pageNumber = index + 1;
 
-          return FutureBuilder(
-            future: Future.wait([
-              widget.repository.loadPageData(pageNumber),
-              _loadPageFont(pageNumber),
-              _loadSpecialFont(),
-            ]),
+          return FutureBuilder<List<dynamic>>(
+  future: _loadPageBundle(pageNumber),
 
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      'تعذر تحميل الصفحة $pageNumber\n\n${snapshot.error}',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                );
-              }
+  builder: (context, snapshot) {
+    if (snapshot.hasError) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: Colors.red,
+                size: 40,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'تعذر تحميل الصفحة $pageNumber',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _pageLoadCache.remove(pageNumber);
+                  });
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('إعادة المحاولة'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
-              if (!snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(),
-                );
-              }
+    if (!snapshot.hasData) {
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
+    }
 
-              final data = snapshot.data![0] as Map;
+    final data = snapshot.data![0] as Map;
 
-              return _buildPage(
-                pageNumber,
-                data,
-                isDark,
-              );
-            },
-          );
+    return _buildPage(
+      pageNumber,
+      data,
+      isDark,
+    );
+  },
+);
         },
       ),
     );
