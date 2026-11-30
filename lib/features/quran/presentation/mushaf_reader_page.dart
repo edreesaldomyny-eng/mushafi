@@ -381,7 +381,6 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
         ),
       );
     }
-
     if (type == 'text') {
       final words = (line['words'] as List?) ?? [];
 
@@ -402,27 +401,32 @@ class _MushafReaderPageState extends State<MushafReaderPage> {
       }
 
       final text = qpcWords.join(' ');
-
       final centered = line['centered'] == true;
 
-      return Center(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Text(
-            text,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.clip,
-            textAlign: centered
-                ? TextAlign.center
-                : TextAlign.start,
-            style: TextStyle(
-              fontFamily: _pageFontFamily(pageNumber),
-              fontSize: 22 * _fontScale,
-              height: 1.0,
-              color: isDark
-                  ? const Color(0xFFF5EEDB)
-                  : const Color(0xFF201D18),
+      return SizedBox(
+        width: double.infinity,
+        child: Center(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                text,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: centered
+                    ? TextAlign.center
+                    : TextAlign.start,
+                style: TextStyle(
+                  fontFamily: _pageFontFamily(pageNumber),
+                  fontSize: 22 * _fontScale,
+                  height: 1.0,
+                  color: isDark
+                      ? const Color(0xFFF5EEDB)
+                      : const Color(0xFF201D18),
+                ),
+              ),
             ),
           ),
         ),
