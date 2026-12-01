@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -94,14 +95,12 @@ class QuranRepository {
     try {
       String raw;
 
-      // 1. المحاولة أولًا من حزمة المصحف المثبّتة في التخزين الداخلي
       final installedFile =
           await _packageManager.getInstalledPageFile(pageNumber);
 
       if (installedFile != null) {
         raw = await installedFile.readAsString();
       } else {
-        // 2. الرجوع إلى الأصول المضمّنة في التطبيق إن وُجدت
         raw = await rootBundle.loadString(
           'assets/mushaf/pages/page-$pad.json',
         );
