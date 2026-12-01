@@ -82,7 +82,7 @@ class QuranRepository {
     return surahs;
   }
 
-  Future> loadPageData(int pageNumber) async {
+  Future loadPageData(int pageNumber) async {
     if (pageNumber < 1 || pageNumber > 604) {
       throw RangeError.range(pageNumber, 1, 604, 'pageNumber');
     }
@@ -107,7 +107,7 @@ class QuranRepository {
 
       final decoded = json.decode(raw);
 
-      if (decoded is! Map<String, dynamic>) {
+      if (decoded is! Map) {
         throw const FormatException('تنسيق بيانات الصفحة غير صحيح.');
       }
 
