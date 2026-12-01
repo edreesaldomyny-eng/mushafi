@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 
 import '../domain/quran_entities.dart';
+import 'mushaf_package_manager.dart';
 import 'surah_metadata.dart';
 
 class QuranRepository {
-  List<SurahEntity>? _cache;
+  final MushafPackageManager _packageManager = MushafPackageManager();
 
+  List<SurahEntity>? _cache;
   Map<String, AyahEntity>? _ayahMap;
 
   Future<List<SurahEntity>> loadAllSurahs() async {
@@ -29,16 +31,11 @@ class QuranRepository {
 
   List<SurahEntity> parseXmlString(String xmlStr) {
     final doc = XmlDocument.parse(xmlStr);
-
     final surahs = <SurahEntity>[];
-
     final map = <String, AyahEntity>{};
 
     for (final sNode in doc.findAllElements('sura')) {
-      final sNum = int.parse(
-        sNode.getAttribute('index')!,
-      );
-
+      final sNum = int.parse(sNode.getAttribute('index')!);
       final sName = sNode.getAttribute('name')!;
 
       if (sNum < 1 || sNum > 114) {
@@ -46,13 +43,10 @@ class QuranRepository {
       }
 
       final meta = kSurahMeta[sNum - 1] as Map;
-
       final ayahs = <AyahEntity>[];
 
       for (final aNode in sNode.findAllElements('aya')) {
-        final aNum = int.parse(
-          aNode.getAttribute('index')!,
-        );
+        final aNum = int.parse(aNode.getAttribute('index')!);
 
         final entity = AyahEntity(
           surahNumber: sNum,
@@ -62,7 +56,6 @@ class QuranRepository {
         );
 
         ayahs.add(entity);
-
         map['$sNum:$aNum'] = entity;
       }
 
@@ -79,28 +72,19 @@ class QuranRepository {
 
     if (surahs.length != 114) {
       throw FormatException(
-        'بيانات القرآن غير مكتملة: '
-        'تم العثور على ${surahs.length} سورة فقط.',
+        'بيانات القرآن غير مكتملة: تم العثور على ${surahs.length} سورة فقط.',
       );
     }
 
     _cache = surahs;
-
     _ayahMap = map;
 
     return surahs;
   }
 
-  Future<Map<String, dynamic>> loadPageData(
-    int pageNumber,
-  ) async {
+  Future> loadPageData(int pageNumber) async {
     if (pageNumber < 1 || pageNumber > 604) {
-      throw RangeError.range(
-        pageNumber,
-        1,
-        604,
-        'pageNumber',
-      );
+      throw RangeError.range(pageNumber, 1, 604, 'pageNumber');
     }
 
     await loadAllSurahs();
@@ -108,22 +92,29 @@ class QuranRepository {
     final pad = pageNumber.toString().padLeft(3, '0');
 
     try {
-      final raw = await rootBundle.loadString(
-        'assets/mushaf/pages/page-$pad.json',
-      );
+      String raw;
+
+      // 1. المحاولة أولًا من حزمة المصحف المثبّتة في التخزين الداخلي
+      final installedFile =
+          await _packageManager.getInstalledPageFile(pageNumber);
+
+      if (installedFile != null) {
+        raw = await installedFile.readAsString();
+      } else {
+        // 2. الرجوع إلى الأصول المضمّنة في التطبيق إن وُجدت
+        raw = await rootBundle.loadString(
+          'assets/mushaf/pages/page-$pad.json',
+        );
+      }
 
       final decoded = json.decode(raw);
 
       if (decoded is! Map<String, dynamic>) {
-        throw const FormatException(
-          'تنسيق بيانات الصفحة غير صحيح.',
-        );
+        throw const FormatException('تنسيق بيانات الصفحة غير صحيح.');
       }
 
       if (_ayahMap == null) {
-        throw StateError(
-          'لم يتم تحميل خريطة الآيات.',
-        );
+        throw StateError('لم يتم تحميل خريطة الآيات.');
       }
 
       return {
@@ -131,9 +122,7 @@ class QuranRepository {
         'ayahMap': _ayahMap!,
       };
     } catch (e) {
-      throw Exception(
-        'تعذر تحميل صفحة المصحف رقم $pageNumber: $e',
-      );
+      throw Exception('تعذر تحميل صفحة المصحف رقم $pageNumber: $e');
     }
   }
 }
