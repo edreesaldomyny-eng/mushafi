@@ -23,7 +23,6 @@ class QuranRepository {
       final xmlStr = await rootBundle.loadString(
         'assets/quran/quran-uthmani.xml',
       );
-
       return parseXmlString(xmlStr);
     } catch (e) {
       throw Exception('فشل تحميل بيانات القرآن الكريم: $e');
