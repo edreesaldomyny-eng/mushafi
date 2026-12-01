@@ -68,7 +68,6 @@ class BookmarksRepository {
     return items.any((item) => item.page == page);
   }
 
-  /// يضيف العلامة إذا لم تكن موجودة، ويزيلها إذا كانت موجودة، ويعيد الحالة الجديدة (true = محفوظة)
   Future<bool> togglePageBookmark({
     required int page,
     required String surah,
