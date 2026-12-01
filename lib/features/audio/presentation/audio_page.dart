@@ -1,110 +1,274 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:just_audio/just_audio.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../quran/domain/quran_entities.dart';
+import '../data/central_audio_controller.dart';
 
-const List kReciters = [
-  {'id': 'sds', 'name': 'عبدالرحمن السديس', 'url': 'https://server11.mp3quran.net/sds/'},
-  {'id': 'maher', 'name': 'ماهر المعيقلي', 'url': 'https://server12.mp3quran.net/maher/'},
-  {'id': 'afs', 'name': 'مشاري راشد العفاسي', 'url': 'https://server8.mp3quran.net/afs/'},
-  {'id': 'basit', 'name': 'عبدالباسط عبدالصمد', 'url': 'https://server7.mp3quran.net/basit/'},
-  {'id': 'husr', 'name': 'محمود خليل الحصري', 'url': 'https://server13.mp3quran.net/husr/'},
-  {'id': 'minsh', 'name': 'محمد صديق المنشاوي', 'url': 'https://server10.mp3quran.net/minsh/'},
-];
-
-class AudioPage extends StatefulWidget {
+class AudioPage extends ConsumerStatefulWidget {
   final List<SurahEntity> surahs;
+
   const AudioPage({super.key, required this.surahs});
+
   @override
-  State<AudioPage> createState() => _AudioPageState();
+  ConsumerState<AudioPage> createState() => _AudioPageState();
 }
 
-class _AudioPageState extends State<AudioPage> {
-  final AudioPlayer _player = AudioPlayer();
-  int _reciterIdx = 0;
-  int _playingSurah = 0;
-  bool _isPlaying = false;
-  double _volume = 1.0;
-  Duration _pos = Duration.zero;
-  Duration _dur = Duration.zero;
-  final Set<String> _downloading = {};
+class _AudioPageState extends ConsumerState<AudioPage> {
+  String _searchQuery = '';
 
-  @override
-  void initState() {
-    super.initState();
-    _player.playerStateStream.listen((st) {
-      if (mounted) setState(() => _isPlaying = st.playing);
-    });
-    _player.positionStream.listen((p) {
-      if (mounted) setState(() => _pos = p);
-    });
-    _player.durationStream.listen((d) {
-      if (mounted && d != null) setState(() => _dur = d);
-    });
-  }
-
-  Future<File> _audioFile(String rId, int sNum) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final pad = sNum.toString().padLeft(3, '0');
-    return File('${dir.path}/rec_$rId\_$pad.mp3');
-  }
-
-  Future<void> _playSurah(int sNum) async {
-    final r = kReciters[_reciterIdx] as Map;
-    final f = await _audioFile(r['id'], sNum);
-    setState(() => _playingSurah = sNum);
-    if (await f.exists()) {
-      await _player.setFilePath(f.path);
-    } else {
-      final pad = sNum.toString().padLeft(3, '0');
-      await _player.setUrl('${r['url']}$pad.mp3');
+  String _formatDuration(Duration d) {
+    final hours = d.inHours;
+    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '$hours:$minutes:$seconds';
     }
-    await _player.play();
+    return '$minutes:$seconds';
   }
 
   @override
   Widget build(BuildContext context) {
-    final reciter = kReciters[_reciterIdx] as Map;
+    final audioState = ref.watch(centralAudioProvider);
+    final controller = ref.read(centralAudioProvider.notifier);
+    final selectedReciter = audioState.selectedReciter;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final filteredSurahs = widget.surahs.where((s) {
+      if (_searchQuery.isEmpty) return true;
+      return s.name.contains(_searchQuery) ||
+          s.number.toString() == _searchQuery;
+    }).toList();
+
     return Column(
       children: [
+        // بطاقة اختيار القارئ والتحكم في المشغل المركزي
         Container(
-          padding: const EdgeInsets.all(12),
-          color: const Color(0xFF0D4F3C).withOpacity(0.08),
+          margin: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isDark
+                ? const Color(0xFF13221E)
+                : const Color(0xFF0D4F3C).withOpacity(0.06),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: const Color(0xFFC9A227).withOpacity(0.45),
+            ),
+          ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<int>(
-                value: _reciterIdx,
-                decoration: const InputDecoration(labelText: 'اختر القارئ', border: OutlineInputBorder()),
-                items: List.generate(kReciters.length, (i) => DropdownMenuItem(value: i, child: Text((kReciters[i] as Map)['name']))),
-                onChanged: (v) {
-                  if (v != null) {
-                    _player.stop();
-                    setState(() { _reciterIdx = v; _playingSurah = 0; });
-                  }
-                },
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: audioState.selectedReciterIndex,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'اختر القارئ',
+                        prefixIcon: const Icon(
+                          Icons.record_voice_over_outlined,
+                          color: Color(0xFFC9A227),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      items: List.generate(
+                        kRecitersList.length,
+                        (i) => DropdownMenuItem(
+                          value: i,
+                          child: Text(
+                            kRecitersList[i].name,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      onChanged: (v) {
+                        if (v != null) controller.selectReciter(v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (audioState.isBulkDownloading)
+                    IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.red.shade700,
+                      ),
+                      icon: const Icon(Icons.stop, color: Colors.white),
+                      tooltip: 'إيقاف تنزيل المصحف كاملًا',
+                      onPressed: controller.cancelBulkDownload,
+                    )
+                  else
+                    IconButton.outlined(
+                      icon: const Icon(Icons.cloud_download_outlined),
+                      tooltip: 'تنزيل القرآن كاملًا لهذا القارئ',
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('تنزيل المصحف كاملًا'),
+                            content: Text(
+                              'سيتم تنزيل جميع السور الـ 114 بصوت القارئ ${selectedReciter.name} للاستماع دون إنترنت. هل تريد المتابعة؟',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('إلغاء'),
+                              ),
+                              ElevatedButton(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  controller.downloadFullQuranForSelectedReciter();
+                                },
+                                child: const Text('بدء التنزيل'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                ],
               ),
-              if (_playingSurah > 0) ...[
+              if (audioState.isBulkDownloading) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(color: Color(0xFFC9A227)),
+                const SizedBox(height: 4),
+                Text(
+                  'جاري تنزيل تلاوات ${selectedReciter.name} في الخلفية...',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+              if (audioState.errorMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  audioState.errorMessage!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ],
+              if (audioState.playingSurahNumber != null) ...[
+                const Divider(height: 18),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.graphic_eq,
+                      color: Color(0xFFC9A227),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'سورة ${audioState.playingSurahName} • ${audioState.activeReciter?.name ?? ''}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (audioState.isLoading)
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                  ],
+                ),
                 Slider(
-                  value: _pos.inSeconds.toDouble().clamp(0, _dur.inSeconds > 0 ? _dur.inSeconds.toDouble() : 1),
-                  max: _dur.inSeconds > 0 ? _dur.inSeconds.toDouble() : 1,
-                  onChanged: (v) => _player.seek(Duration(seconds: v.toInt())),
+                  value: audioState.position.inSeconds
+                      .toDouble()
+                      .clamp(
+                        0,
+                        audioState.duration.inSeconds > 0
+                            ? audioState.duration.inSeconds.toDouble()
+                            : 1,
+                      ),
+                  max: audioState.duration.inSeconds > 0
+                      ? audioState.duration.inSeconds.toDouble()
+                      : 1,
+                  activeColor: const Color(0xFF0D4F3C),
+                  onChanged: (v) =>
+                      controller.seek(Duration(seconds: v.toInt())),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _formatDuration(audioState.position),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      Text(
+                        _formatDuration(audioState.duration),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ],
+                  ),
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    IconButton(icon: const Icon(Icons.skip_next), onPressed: _playingSurah > 1 ? () => _playSurah(_playingSurah - 1) : null),
                     IconButton(
-                      icon: Icon(_isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill, size: 38, color: const Color(0xFF0D4F3C)),
-                      onPressed: () => _isPlaying ? _player.pause() : _player.play(),
+                      icon: const Icon(Icons.skip_next),
+                      tooltip: 'السورة السابقة',
+                      onPressed: audioState.playingSurahNumber! > 1
+                          ? () {
+                              final prevNum = audioState.playingSurahNumber! - 1;
+                              final prevSurah = widget.surahs[prevNum - 1];
+                              controller.playSurah(
+                                surahNumber: prevSurah.number,
+                                surahName: prevSurah.name,
+                                reciterIndex: audioState.activeReciterIndex,
+                              );
+                            }
+                          : null,
                     ),
-                    IconButton(icon: const Icon(Icons.stop_circle_outlined), onPressed: () { _player.stop(); setState(() => _playingSurah = 0); }),
-                    IconButton(icon: const Icon(Icons.skip_previous), onPressed: _playingSurah < 114 ? () => _playSurah(_playingSurah + 1) : null),
+                    IconButton(
+                      icon: Icon(
+                        audioState.isPlaying
+                            ? Icons.pause_circle_filled
+                            : Icons.play_circle_fill,
+                        size: 42,
+                        color: const Color(0xFF0D4F3C),
+                      ),
+                      onPressed: () => audioState.isPlaying
+                          ? controller.pause()
+                          : controller.resume(),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.stop_circle_outlined, size: 30),
+                      tooltip: 'إيقاف التلاوة',
+                      onPressed: controller.stop,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.skip_previous),
+                      tooltip: 'السورة التالية',
+                      onPressed: audioState.playingSurahNumber! < 114
+                          ? () {
+                              final nextNum = audioState.playingSurahNumber! + 1;
+                              final nextSurah = widget.surahs[nextNum - 1];
+                              controller.playSurah(
+                                surahNumber: nextSurah.number,
+                                surahName: nextSurah.name,
+                                reciterIndex: audioState.activeReciterIndex,
+                              );
+                            }
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
                     const Icon(Icons.volume_up, size: 18),
                     SizedBox(
-                      width: 80,
-                      child: Slider(value: _volume, onChanged: (v) { setState(() => _volume = v); _player.setVolume(v); }),
+                      width: 72,
+                      child: Slider(
+                        value: audioState.volume,
+                        onChanged: controller.setVolume,
+                      ),
                     ),
                   ],
                 ),
@@ -112,33 +276,95 @@ class _AudioPageState extends State<AudioPage> {
             ],
           ),
         ),
+        // شريط البحث عن سورة
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'ابحث عن سورة للتلاوة أو التنزيل...',
+              prefixIcon: const Icon(Icons.search),
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onChanged: (v) => setState(() => _searchQuery = v.trim()),
+          ),
+        ),
+        // قائمة السور
         Expanded(
           child: ListView.separated(
-            itemCount: widget.surahs.length,
+            padding: const EdgeInsets.only(bottom: 16),
+            itemCount: filteredSurahs.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (ctx, i) {
-              final s = widget.surahs[i];
-              final key = '${reciter['id']}_${s.number}';
-              final isDl = _downloading.contains(key);
+              final s = filteredSurahs[i];
+              final dlKey = '${selectedReciter.id}_${s.number}';
+              final dlProgress = audioState.downloadProgress[dlKey];
+              final isThisSurahActive =
+                  audioState.playingSurahNumber == s.number &&
+                      audioState.activeReciterIndex ==
+                          audioState.selectedReciterIndex;
+
               return FutureBuilder<File>(
-                future: _audioFile(reciter['id'], s.number),
+                future: controller.getSurahFile(selectedReciter.id, s.number),
                 builder: (_, snap) {
-                  final downloaded = snap.data?.existsSync() ?? false;
+                  final file = snap.data;
+                  final downloaded =
+                      file != null && file.existsSync() && file.lengthSync() > 1024;
+
                   return ListTile(
-                    title: Text('سورة ${s.name}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text(downloaded ? 'محفوظة للاستماع دون إنترنت' : reciter['name']),
+                    leading: CircleAvatar(
+                      backgroundColor: isThisSurahActive
+                          ? const Color(0xFFC9A227)
+                          : const Color(0xFF0D4F3C),
+                      foregroundColor: isThisSurahActive
+                          ? Colors.black
+                          : const Color(0xFFC9A227),
+                      child: Text('${s.number}'),
+                    ),
+                    title: Text(
+                      'سورة ${s.name}',
+                      style: const TextStyle(
+                        fontFamily: 'Amiri',
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: Text(
+                      downloaded
+                          ? 'محفوظة للاستماع دون إنترنت'
+                          : selectedReciter.name,
+                      style: TextStyle(
+                        color: downloaded ? const Color(0xFF1B755B) : null,
+                        fontSize: 12,
+                      ),
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (isDl)
-                          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                        if (dlProgress != null)
+                          SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(
+                              value: dlProgress > 0 ? dlProgress : null,
+                              strokeWidth: 2.5,
+                            ),
+                          )
                         else if (downloaded)
                           IconButton(
-                            icon: const Icon(Icons.delete_forever, color: Colors.red),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
                             tooltip: 'حذف الملف المحفوظ',
                             onPressed: () async {
-                              await snap.data!.delete();
-                              setState(() {});
+                              await controller.deleteSurahAudio(
+                                selectedReciter.id,
+                                s.number,
+                              );
+                              if (mounted) setState(() {});
                             },
                           )
                         else
@@ -146,19 +372,22 @@ class _AudioPageState extends State<AudioPage> {
                             icon: const Icon(Icons.download_for_offline_outlined),
                             tooltip: 'تنزيل السورة',
                             onPressed: () async {
-                              setState(() => _downloading.add(key));
-                              try {
-                                final f = await _audioFile(reciter['id'], s.number);
-                                final pad = s.number.toString().padLeft(3, '0');
-                                await Dio().download('${reciter['url']}$pad.mp3', f.path);
-                              } finally {
-                                if (mounted) setState(() => _downloading.remove(key));
-                              }
+                              await controller.downloadSurah(s.number);
+                              if (mounted) setState(() {});
                             },
                           ),
                         IconButton(
-                          icon: Icon(_playingSurah == s.number && _isPlaying ? Icons.pause_circle : Icons.play_circle, color: const Color(0xFF0D4F3C), size: 32),
-                          onPressed: () => (_playingSurah == s.number && _isPlaying) ? _player.pause() : _playSurah(s.number),
+                          icon: Icon(
+                            isThisSurahActive && audioState.isPlaying
+                                ? Icons.pause_circle
+                                : Icons.play_circle,
+                            color: const Color(0xFF0D4F3C),
+                            size: 34,
+                          ),
+                          onPressed: () => controller.playSurah(
+                            surahNumber: s.number,
+                            surahName: s.name,
+                          ),
                         ),
                       ],
                     ),
@@ -169,6 +398,78 @@ class _AudioPageState extends State<AudioPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// شريط مشغل مصغر يظهر في جميع الشاشات عند وجود تلاوة نشطة
+class MiniAudioPlayerBar extends ConsumerWidget {
+  final VoidCallback? onTapOpenAudio;
+
+  const MiniAudioPlayerBar({super.key, this.onTapOpenAudio});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final audioState = ref.watch(centralAudioProvider);
+    final controller = ref.read(centralAudioProvider.notifier);
+
+    if (audioState.playingSurahNumber == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Material(
+      elevation: 6,
+      color: const Color(0xFF0D4F3C),
+      child: InkWell(
+        onTap: onTapOpenAudio,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.graphic_eq, color: Color(0xFFC9A227), size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'سورة ${audioState.playingSurahName}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      audioState.activeReciter?.name ?? '',
+                      style: const TextStyle(
+                        color: Color(0xFFC9A227),
+                        fontSize: 11,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(
+                  audioState.isPlaying ? Icons.pause : Icons.play_arrow,
+                  color: Colors.white,
+                ),
+                onPressed: () => audioState.isPlaying
+                    ? controller.pause()
+                    : controller.resume(),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                onPressed: controller.stop,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
